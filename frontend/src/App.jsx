@@ -1,9 +1,4 @@
 
-import FarmResourcePlanning from './pages/FarmResourcePlanning';
-import EquipmentBookings from './pages/EquipmentBookings';
-import EquipmentManagement from './pages/EquipmentManagement';
-import InventoryManagement from './pages/InventoryManagement';
-
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { can } from './config/permissions';
@@ -26,9 +21,19 @@ import ActivityHistory from './pages/ActivityHistory';
 import WeatherMonitoring from './pages/WeatherMonitoring';
 import AIAssistant from './pages/aiAssistant';
 import Notifications from './pages/Notifications';
+
+import FarmResourcePlanning from './pages/FarmResourcePlanning';
+import EquipmentBookings from './pages/EquipmentBookings';
+import EquipmentManagement from './pages/EquipmentManagement';
+import InventoryManagement from './pages/InventoryManagement';
+
 import IrrigationScheduling from './pages/IrrigationScheduling';
 import AgriculturalAnalytics from './pages/AgriculturalAnalytics';
 import FieldWorkerTasks from './pages/FieldWorkerTasks';
+
+// GIS and Crop Lifecycle modules
+import GISFarmMapping from './pages/GISFarmMapping';
+import CropLifecycleTracking from './pages/CropLifecycleTracking';
 
 function Guard({ perm, children }) {
   const { user } = useAuth();
@@ -187,6 +192,7 @@ export default function App() {
           }
         />
 
+        {/* Field Worker Tasks */}
         <Route
           path="/field-work"
           element={
@@ -196,6 +202,17 @@ export default function App() {
           }
         />
 
+        {/* GIS Farm Mapping */}
+        <Route
+          path="/gis-mapping"
+          element={
+            <Guard perm="gis">
+              <GISFarmMapping />
+            </Guard>
+          }
+        />
+
+        {/* Irrigation Scheduling */}
         <Route
           path="/irrigation"
           element={
@@ -205,6 +222,17 @@ export default function App() {
           }
         />
 
+        {/* Crop Lifecycle Tracking */}
+        <Route
+          path="/crop-lifecycle"
+          element={
+            <Guard perm="cropLifecycle">
+              <CropLifecycleTracking />
+            </Guard>
+          }
+        />
+
+        {/* Agricultural Analytics */}
         <Route
           path="/analytics"
           element={
@@ -214,6 +242,7 @@ export default function App() {
           }
         />
 
+        {/* AI Assistant */}
         <Route
           path="/ai-assistant"
           element={
@@ -223,6 +252,7 @@ export default function App() {
           }
         />
 
+        {/* Notifications */}
         <Route
           path="/notifications"
           element={
