@@ -11,6 +11,8 @@ import {
   Droplets,
   BarChart3,
   Bot,
+  Map,
+  Sprout,
 } from 'lucide-react';
 
 // Frontend role permissions.
@@ -19,6 +21,8 @@ export const ROLE_PERMISSIONS = {
   farmer: [
     'overview',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'inventory',
     'equipment',
@@ -34,6 +38,8 @@ export const ROLE_PERMISSIONS = {
   field_worker: [
     'overview',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'equipment',
     'equipmentBookings',
@@ -47,6 +53,8 @@ export const ROLE_PERMISSIONS = {
     'users',
     'activity-history',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'inventory',
     'equipment',
@@ -61,8 +69,6 @@ export const ROLE_PERMISSIONS = {
 };
 
 // Sidebar navigation
-// Activity History intentionally does not appear in the sidebar.
-// It is accessible through the Dashboard's "View all" link.
 export const NAV_ITEMS = [
   {
     key: 'overview',
@@ -81,6 +87,18 @@ export const NAV_ITEMS = [
     label: 'Farm Management',
     path: '/farms',
     icon: Tractor,
+  },
+  {
+    key: 'gisMapping',
+    label: 'GIS Farm Mapping',
+    path: '/gis-farm-mapping',
+    icon: Map,
+  },
+  {
+    key: 'cropLifecycle',
+    label: 'Crop Lifecycle Tracking',
+    path: '/crop-lifecycle-tracking',
+    icon: Sprout,
   },
   {
     key: 'inventory',
@@ -130,10 +148,6 @@ export const NAV_ITEMS = [
     path: '/ai-assistant',
     icon: Bot,
   },
-  // Notifications now live in the header bell (see Header.jsx).
-  // The 'notifications' permission and the /notifications route stay for the "View all" page.
-  // User Profile is no longer in the sidebar; it opens from the header name/avatar.
-  // The 'profile' permission and /profile route are unchanged.
 ];
 
 // Normalize backend roles such as FIELD_WORKER for frontend use.
