@@ -1,176 +1,376 @@
+import { useEffect, useState } from "react";
+import { CalendarDays, Plus, Check, X } from "lucide-react";
 
-import { useEffect, useState } from 'react';
-import { CalendarDays, Plus, Check, X } from 'lucide-react';
-import '../styles/equipment.css';
-import { useAuth } from '../context/AuthContext';
-import { listFarms } from '../services/farmService';
-import { request } from '../services/api';
-import { getToken } from '../services/authService';
+import "../styles/equipment.css";
+import { useAuth } from "../context/AuthContext";
+import { listFarms } from "../services/farmService";
+import { getEquipment } from "../services/equipmentService";
 
-const initialBookings = [
-  {
-    id: 1,
-    equipment: 'Mahindra Tractor',
-    farmer: 'Ravi Kumar',
-    date: '2026-11-02',
-    status: 'Pending'
-  },
-  {
-    id: 2,
-    equipment: 'Water Pump',
-    farmer: 'Suresh',
-    date: '2026-11-05',
-    status: 'Approved'
-  }
-];
+import {
+  getEquipmentBookings,
+  createEquipmentBooking,
+  approveEquipmentBooking,
+  rejectEquipmentBooking,
+} from "../services/equipmentBookingService";
 
-function FieldWorkerBookings() {
-  const [farms, setFarms] = useState([]);
-  const [farmId, setFarmId] = useState('');
-  const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const load = async (id) => { if (!id) { setBookings([]); return; } const rows = await request(`/api/farms/${id}/equipment/bookings`, { token: getToken() }); setBookings(Array.isArray(rows) ? rows : []); };
-  useEffect(() => { (async () => { try { const rows = await listFarms(); setFarms(rows); const id = rows[0] ? String(rows[0].id) : ''; setFarmId(id); if (id) await load(id); } catch (e) { setError(e.message || 'Could not load bookings.'); } finally { setLoading(false); } })(); }, []);
-  return <div className="equipment-page"><div className="equipment-heading"><div><h1>Equipment Bookings</h1><p>View booking requests and their approval status for assigned farms.</p></div><CalendarDays size={30} color="#268a52" /></div>{error && <div className="alert error">{error}</div>}<div className="field"><label htmlFor="worker-booking-farm">Assigned farm</label><select id="worker-booking-farm" value={farmId} onChange={async e => { const id=e.target.value; setFarmId(id); setLoading(true); try { await load(id); setError(''); } catch(err) { setError(err.message); } finally { setLoading(false); } }}><option value="">Select farm</option>{farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div>{loading ? <div className="card">Loading bookings…</div> : !bookings.length ? <div className="card">No booking records found.</div> : <div className="card"><div className="table-wrap"><table><thead><tr><th>Equipment</th><th>Requested by</th><th>Date</th><th>Status</th></tr></thead><tbody>{bookings.map(b => <tr key={b.id}><td>{b.equipment}</td><td>{b.farmer}</td><td>{b.date}</td><td>{b.status}</td></tr>)}</tbody></table></div></div>}</div>;
+function getToday() {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
-function EquipmentBookingsMain() {
-  const [bookings, setBookings] = useState(initialBookings);
-  const [form, setForm] = useState({
-    equipment: '',
-    farmer: '',
-    date: ''
-  });
+export default function EquipmentBookings() {
+  const { user } = useAuth();
 
-  const addBooking = (e) => {
+  const role = user?.role?.toLowerCase();
+  const isAdmin = role === "admin";
+  const isFieldWorker = role === "field_worker";
+
+  const [farms, setFarms] = useState([]);
+  const [farmId, setFarmId] = useState("");
+
+  const [equipment, setEquipment] = useState([]);
+  const [bookings, setBookings] = useState([]);
+
+  const [selectedEquipment, setSelectedEquipment] = useState("");
+  const [bookingDate, setBookingDate] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  // Load farms when the page opens
+  useEffect(() => {
+    async function loadFarms() {
+      try {
+        setLoading(true);
+        setError("");
+
+        const rows = await listFarms();
+        const farmRows = Array.isArray(rows) ? rows : [];
+
+        setFarms(farmRows);
+
+        if (farmRows.length > 0) {
+          setFarmId(String(farmRows[0].id));
+        }
+      } catch (err) {
+        setError(err.message || "Could not load farms.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadFarms();
+  }, []);
+
+  // Load equipment and bookings whenever the selected farm changes
+  useEffect(() => {
+    if (!farmId) {
+      setEquipment([]);
+      setBookings([]);
+      return;
+    }
+
+    let active = true;
+
+    async function loadFarmData() {
+      try {
+        setLoading(true);
+        setError("");
+        setMessage("");
+
+        const [equipmentRows, bookingRows] = await Promise.all([
+          getEquipment(farmId),
+          getEquipmentBookings(farmId),
+        ]);
+
+        if (!active) return;
+
+        setEquipment(
+          Array.isArray(equipmentRows) ? equipmentRows : []
+        );
+
+        setBookings(
+          Array.isArray(bookingRows) ? bookingRows : []
+        );
+      } catch (err) {
+        if (active) {
+          setError(err.message || "Could not load booking details.");
+          setEquipment([]);
+          setBookings([]);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadFarmData();
+
+    return () => {
+      active = false;
+    };
+  }, [farmId]);
+
+  // Refresh bookings after create, approve or reject
+  async function refreshBookings() {
+    const rows = await getEquipmentBookings(farmId);
+    setBookings(Array.isArray(rows) ? rows : []);
+  }
+
+  // Create a new booking
+  async function handleCreateBooking(e) {
     e.preventDefault();
 
-    setBookings(prev => [
-      ...prev,
-      {
-        ...form,
-        id: Date.now(),
-        status: 'Pending'
+    if (!farmId || !selectedEquipment || !bookingDate) {
+      setError("Please select equipment and booking date.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setMessage("");
+
+      await createEquipmentBooking(farmId, {
+        equipmentId: Number(selectedEquipment),
+        bookingDate: bookingDate,
+      });
+
+      await refreshBookings();
+
+      setSelectedEquipment("");
+      setBookingDate("");
+
+      setMessage("Equipment booking created successfully.");
+    } catch (err) {
+      setError(err.message || "Could not create booking.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Approve or reject a booking
+  async function handleReview(bookingId, action) {
+    try {
+      setError("");
+      setMessage("");
+      setSaving(true);
+
+      if (action === "approve") {
+        await approveEquipmentBooking(farmId, bookingId);
+        setMessage("Booking approved successfully.");
+      } else {
+        await rejectEquipmentBooking(farmId, bookingId);
+        setMessage("Booking rejected successfully.");
       }
-    ]);
 
-    setForm({ equipment: '', farmer: '', date: '' });
-  };
+      await refreshBookings();
+    } catch (err) {
+      setError(err.message || "Could not update booking.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  const changeStatus = (id, status) => {
-    setBookings(prev =>
-      prev.map(booking =>
-        booking.id === id
-          ? { ...booking, status }
-          : booking
-      )
-    );
-  };
+  const availableEquipment = equipment.filter(
+    (item) =>
+      item.status?.toLowerCase() === "available"
+  );
 
   return (
     <div className="equipment-page">
       <div className="equipment-heading">
         <div>
           <h1>Equipment Bookings</h1>
-          <p>Schedule machinery and manage booking approvals.</p>
+          <p>
+            {isFieldWorker
+              ? "View booking requests and their approval status for assigned farms."
+              : isAdmin
+              ? "Review equipment booking requests and manage approvals."
+              : "Book farm equipment and track your booking requests."}
+          </p>
         </div>
+
         <CalendarDays size={30} color="#268a52" />
       </div>
 
-      <form className="equipment-booking-form" onSubmit={addBooking}>
-        <h2>New Equipment Booking</h2>
-
-        <div className="equipment-booking-fields">
-          <select
-            required
-            value={form.equipment}
-            onChange={e =>
-              setForm({ ...form, equipment: e.target.value })
-            }
-          >
-            <option value="">Select Equipment</option>
-            <option>Mahindra Tractor</option>
-            <option>Water Pump</option>
-            <option>Combine Harvester</option>
-          </select>
-
-          <input
-            required
-            placeholder="Farmer Name"
-            value={form.farmer}
-            onChange={e =>
-              setForm({ ...form, farmer: e.target.value })
-            }
-          />
-
-          <input
-            required
-            type="date"
-            value={form.date}
-            onChange={e =>
-              setForm({ ...form, date: e.target.value })
-            }
-          />
-
-          <button className="equipment-add" type="submit">
-            <Plus size={18} /> Book Equipment
-          </button>
+      {error && (
+        <div className="alert error">
+          {error}
         </div>
-      </form>
+      )}
 
+      {message && (
+        <div className="alert success">
+          {message}
+        </div>
+      )}
+
+      {/* Farm selection */}
+      <div className="field">
+        <label htmlFor="booking-farm">
+          Select Farm
+        </label>
+
+        <select
+          id="booking-farm"
+          value={farmId}
+          onChange={(e) => {
+            setFarmId(e.target.value);
+            setSelectedEquipment("");
+          }}
+        >
+          <option value="">Select farm</option>
+
+          {farms.map((farm) => (
+            <option key={farm.id} value={farm.id}>
+              {farm.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Farmer booking form */}
+      {!isAdmin && !isFieldWorker && farmId && (
+        <form
+          className="equipment-booking-form"
+          onSubmit={handleCreateBooking}
+        >
+          <h2>New Equipment Booking</h2>
+
+          <div className="equipment-booking-fields">
+            <select
+              required
+              value={selectedEquipment}
+              onChange={(e) =>
+                setSelectedEquipment(e.target.value)
+              }
+            >
+              <option value="">Select Available Equipment</option>
+
+              {availableEquipment.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({item.type})
+                </option>
+              ))}
+            </select>
+
+            <input
+              required
+              type="date"
+              min={getToday()}
+              value={bookingDate}
+              onChange={(e) =>
+                setBookingDate(e.target.value)
+              }
+            />
+
+            <button
+              className="equipment-add"
+              type="submit"
+              disabled={saving || loading}
+            >
+              <Plus size={18} />
+              {saving ? "Booking..." : "Book Equipment"}
+            </button>
+          </div>
+
+          {availableEquipment.length === 0 && !loading && (
+            <p>
+              No available equipment found for this farm.
+            </p>
+          )}
+        </form>
+      )}
+
+      {/* Booking records */}
       <div className="equipment-table-wrap">
-        <table className="equipment-table">
-          <thead>
-            <tr>
-              <th>Equipment</th>
-              <th>Farmer</th>
-              <th>Booking Date</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
+        <h2>Booking Records</h2>
 
-          <tbody>
-            {bookings.map(booking => (
-              <tr key={booking.id}>
-                <td>{booking.equipment}</td>
-                <td>{booking.farmer}</td>
-                <td>{booking.date}</td>
-                <td>{booking.status}</td>
-                <td>
-                  {booking.status === 'Pending' ? (
-                    <div className="booking-actions">
-                      <button
-                        onClick={() =>
-                          changeStatus(booking.id, 'Approved')
-                        }
-                      >
-                        <Check size={16} /> Approve
-                      </button>
+        {loading ? (
+          <div className="card">
+            Loading bookings...
+          </div>
+        ) : !farmId ? (
+          <div className="card">
+            No farms available.
+          </div>
+        ) : bookings.length === 0 ? (
+          <div className="card">
+            No booking records found.
+          </div>
+        ) : (
+          <table className="equipment-table">
+            <thead>
+              <tr>
+                <th>Equipment</th>
+                <th>Farmer</th>
+                <th>Booking Date</th>
+                <th>Status</th>
 
-                      <button
-                        onClick={() =>
-                          changeStatus(booking.id, 'Rejected')
-                        }
-                      >
-                        <X size={16} /> Reject
-                      </button>
-                    </div>
-                  ) : (
-                    <span>Reviewed</span>
-                  )}
-                </td>
+                {isAdmin && <th>Actions</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+
+            <tbody>
+              {bookings.map((booking) => (
+                <tr key={booking.id}>
+                  <td>{booking.equipment}</td>
+
+                  <td>{booking.farmer}</td>
+
+                  <td>{booking.date}</td>
+
+                  <td>
+                    <span>
+                      {booking.status}
+                    </span>
+                  </td>
+
+                  {isAdmin && (
+                    <td>
+                      {booking.status?.toLowerCase() === "pending" ? (
+                        <div className="booking-actions">
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() =>
+                              handleReview(booking.id, "approve")
+                            }
+                          >
+                            <Check size={16} />
+                            Approve
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() =>
+                              handleReview(booking.id, "reject")
+                            }
+                          >
+                            <X size={16} />
+                            Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <span>Reviewed</span>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
-}
-
-export default function EquipmentBookings() {
-  const { user } = useAuth();
-  return user?.role === 'field_worker' ? <FieldWorkerBookings /> : <EquipmentBookingsMain />;
 }

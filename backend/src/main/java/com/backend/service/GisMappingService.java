@@ -1,3 +1,4 @@
+
 package com.backend.service;
 
 import com.backend.dto.gis.PlotBoundaryRequest;
@@ -5,6 +6,7 @@ import com.backend.dto.gis.PlotBoundaryResponse;
 import com.backend.entity.Farm;
 import com.backend.entity.Plot;
 import com.backend.repository.FarmRepository;
+import com.backend.repository.FarmWorkerAssignmentRepository;
 import com.backend.repository.PlotRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -28,14 +30,22 @@ public class GisMappingService {
 
     private final FarmRepository farmRepository;
     private final PlotRepository plotRepository;
+    private final FarmWorkerAssignmentRepository assignmentRepository;
 
     public PlotBoundaryResponse saveBoundary(
             Long farmId,
             Long plotId,
-            Long ownerId,
+            Long userId,
+            String role,
             PlotBoundaryRequest request) {
 
-        Plot plot = getOwnedPlot(farmId, plotId, ownerId);
+        Plot plot = getAccessiblePlot(farmId, plotId, userId, role);
+
+        if (request == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Boundary request cannot be empty");
+        }
 
         List<List<Double>> coordinates =
                 validateAndCloseCoordinates(request.getCoordinates());
@@ -48,13 +58,8 @@ public class GisMappingService {
                     "The boundary must have a valid area");
         }
 
-        String geoJson = buildGeoJson(coordinates);
-
-        BigDecimal calculatedArea = convertArea(
-                areaInSquareMeters, plot.getAreaUnit());
-
-        plot.setBoundaryGeoJson(geoJson);
-        plot.setArea(calculatedArea);
+        plot.setBoundaryGeoJson(buildGeoJson(coordinates));
+        plot.setArea(convertArea(areaInSquareMeters, plot.getAreaUnit()));
 
         return mapToResponse(plotRepository.save(plot));
     }
@@ -63,9 +68,10 @@ public class GisMappingService {
     public PlotBoundaryResponse getBoundary(
             Long farmId,
             Long plotId,
-            Long ownerId) {
+            Long userId,
+            String role) {
 
-        Plot plot = getOwnedPlot(farmId, plotId, ownerId);
+        Plot plot = getAccessiblePlot(farmId, plotId, userId, role);
 
         if (plot.getBoundaryGeoJson() == null
                 || plot.getBoundaryGeoJson().isBlank()) {
@@ -81,19 +87,20 @@ public class GisMappingService {
     public PlotBoundaryResponse updateBoundary(
             Long farmId,
             Long plotId,
-            Long ownerId,
+            Long userId,
+            String role,
             PlotBoundaryRequest request) {
 
-        // Saving a new polygon replaces the existing boundary.
-        return saveBoundary(farmId, plotId, ownerId, request);
+        return saveBoundary(farmId, plotId, userId, role, request);
     }
 
     public void deleteBoundary(
             Long farmId,
             Long plotId,
-            Long ownerId) {
+            Long userId,
+            String role) {
 
-        Plot plot = getOwnedPlot(farmId, plotId, ownerId);
+        Plot plot = getAccessiblePlot(farmId, plotId, userId, role);
 
         if (plot.getBoundaryGeoJson() == null) {
             throw new ResponseStatusException(
@@ -102,25 +109,64 @@ public class GisMappingService {
         }
 
         plot.setBoundaryGeoJson(null);
-
         plotRepository.save(plot);
 
-        // The previous area is retained because it may have been
-        // entered manually before GIS boundary mapping.
+        // Keep the last area because it may have been entered manually.
     }
 
-    private Plot getOwnedPlot(
+    private Plot getAccessiblePlot(
             Long farmId,
             Long plotId,
-            Long ownerId) {
+            Long userId,
+            String role) {
 
-        Farm farm = farmRepository.findByIdAndOwnerId(farmId, ownerId)
+        Plot plot = plotRepository.findById(plotId)
                 .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Farm not found"));
+                        HttpStatus.NOT_FOUND,
+                        "Plot not found"));
 
-        return plotRepository.findByIdAndFarmId(plotId, farm.getId())
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Plot not found"));
+        Farm farm = plot.getFarm();
+
+        if (farm == null || !farm.getId().equals(farmId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Plot not found in this farm");
+        }
+
+        if (role == null || userId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Access denied");
+        }
+
+        if ("ADMIN".equalsIgnoreCase(role)) {
+            return plot;
+        }
+
+        if ("FIELD_WORKER".equalsIgnoreCase(role)) {
+
+            boolean assigned =
+                    assignmentRepository
+                            .existsByFarmIdAndWorkerIdAndStatusIgnoreCase(
+                                    farmId, userId, "ACTIVE");
+
+            if (assigned) {
+                return plot;
+            }
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You are not assigned to this farm");
+        }
+
+        if (farm.getOwner() != null
+                && farm.getOwner().getId().equals(userId)) {
+            return plot;
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "You do not have access to this plot");
     }
 
     private List<List<Double>> validateAndCloseCoordinates(
@@ -129,20 +175,20 @@ public class GisMappingService {
         if (coordinates == null || coordinates.size() < 3) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "A polygon needs at least three coordinates");
+                    "At least three boundary points are required");
         }
 
-        List<List<Double>> validated = new ArrayList<>();
+        List<List<Double>> result = new ArrayList<>();
 
         for (List<Double> point : coordinates) {
 
-            if (point == null || point.size() != 2
+            if (point == null || point.size() < 2
                     || point.get(0) == null
                     || point.get(1) == null) {
 
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Each coordinate must contain longitude and latitude");
+                        "Each point must contain longitude and latitude");
             }
 
             double longitude = point.get(0);
@@ -158,73 +204,51 @@ public class GisMappingService {
                         "Invalid longitude or latitude");
             }
 
-            validated.add(List.of(longitude, latitude));
+            result.add(List.of(longitude, latitude));
         }
 
-        long distinctPoints = validated.stream()
-                .distinct()
-                .count();
-
-        if (distinctPoints < 3) {
+        if (result.size() < 3) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "A polygon needs at least three distinct points");
+                    "At least three boundary points are required");
         }
 
-        List<Double> first = validated.get(0);
-        List<Double> last = validated.get(validated.size() - 1);
+        List<Double> first = result.get(0);
+        List<Double> last = result.get(result.size() - 1);
 
         if (!first.equals(last)) {
-            validated.add(new ArrayList<>(first));
+            result.add(new ArrayList<>(first));
         }
 
-        return validated;
+        return result;
     }
 
-    // Calculates the approximate area of a polygon on a spherical Earth.
-    
     private double calculateArea(List<List<Double>> coordinates) {
 
-        double sum = 0;
+        double total = 0;
 
         for (int i = 0; i < coordinates.size() - 1; i++) {
 
-            double lon1 = Math.toRadians(coordinates.get(i).get(0));
-            double lat1 = Math.toRadians(coordinates.get(i).get(1));
+            double longitude1 =
+                    Math.toRadians(coordinates.get(i).get(0));
 
-            double lon2 = Math.toRadians(coordinates.get(i + 1).get(0));
-            double lat2 = Math.toRadians(coordinates.get(i + 1).get(1));
+            double latitude1 =
+                    Math.toRadians(coordinates.get(i).get(1));
 
-            sum += (lon2 - lon1)
-                    * (2 + Math.sin(lat1) + Math.sin(lat2));
+            double longitude2 =
+                    Math.toRadians(coordinates.get(i + 1).get(0));
+
+            double latitude2 =
+                    Math.toRadians(coordinates.get(i + 1).get(1));
+
+            total += (longitude2 - longitude1)
+                    * (2 + Math.sin(latitude1)
+                    + Math.sin(latitude2));
         }
 
-        return Math.abs(sum * EARTH_RADIUS_METERS
+        return Math.abs(total
+                * EARTH_RADIUS_METERS
                 * EARTH_RADIUS_METERS / 2.0);
-    }
-
-    private BigDecimal convertArea(
-            double squareMeters, String areaUnit) {
-
-        double convertedArea;
-
-        switch (areaUnit.toUpperCase()) {
-            case "ACRE" ->
-                    convertedArea = squareMeters / 4046.8564224;
-
-            case "HECTARE" ->
-                    convertedArea = squareMeters / 10000.0;
-
-            case "SQ_METER" ->
-                    convertedArea = squareMeters;
-
-            default -> throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Unsupported plot area unit");
-        }
-
-        return BigDecimal.valueOf(convertedArea)
-                .setScale(2, RoundingMode.HALF_UP);
     }
 
     private String buildGeoJson(List<List<Double>> coordinates) {
@@ -251,6 +275,37 @@ public class GisMappingService {
         json.append("]]}");
 
         return json.toString();
+    }
+
+    private BigDecimal convertArea(
+            double areaInSquareMeters,
+            String areaUnit) {
+
+        double convertedArea = areaInSquareMeters;
+
+        if (areaUnit != null) {
+
+            String unit = areaUnit.trim().toLowerCase();
+
+            if (unit.equals("acre") || unit.equals("acres")) {
+                convertedArea = areaInSquareMeters / 4046.8564224;
+
+            } else if (unit.equals("hectare")
+                    || unit.equals("hectares")
+                    || unit.equals("ha")) {
+
+                convertedArea = areaInSquareMeters / 10000.0;
+
+            } else if (unit.equals("sq ft")
+                    || unit.equals("sqft")
+                    || unit.equals("square feet")) {
+
+                convertedArea = areaInSquareMeters * 10.7639104167;
+            }
+        }
+
+        return BigDecimal.valueOf(convertedArea)
+                .setScale(2, RoundingMode.HALF_UP);
     }
 
     private PlotBoundaryResponse mapToResponse(Plot plot) {

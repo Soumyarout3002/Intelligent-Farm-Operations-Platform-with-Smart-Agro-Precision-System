@@ -6,7 +6,6 @@ import com.backend.entity.User;
 import com.backend.service.GisMapDataService;
 
 import jakarta.servlet.http.HttpServletRequest;
-
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
@@ -23,80 +22,60 @@ public class GisMapDataController {
 
     private final GisMapDataService gisMapDataService;
 
-    private Long getOwnerId(HttpServletRequest request) {
-
-        Object authenticatedUser =
-                request.getAttribute("authenticatedUser");
-
-        if (!(authenticatedUser instanceof User user)) {
+    private User getAuthenticatedUser(HttpServletRequest request) {
+        Object value = request.getAttribute("authenticatedUser");
+        if (!(value instanceof User user)) {
             throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Authentication required");
+                    HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-
-        return user.getId();
+        return user;
     }
 
     @GetMapping("/farms")
     public ResponseEntity<List<FarmMapResponse>> getMyFarmsMapData(
-            HttpServletRequest httpRequest) {
-
+            HttpServletRequest request) {
+        User user = getAuthenticatedUser(request);
         return ResponseEntity.ok(
                 gisMapDataService.getMyFarmsMapData(
-                        getOwnerId(httpRequest)));
+                        user.getId(), user.getRole()));
     }
 
     @GetMapping("/farms/{farmId}")
     public ResponseEntity<FarmMapResponse> getFarmMapData(
             @PathVariable Long farmId,
-            HttpServletRequest httpRequest) {
-
+            HttpServletRequest request) {
+        User user = getAuthenticatedUser(request);
         return ResponseEntity.ok(
                 gisMapDataService.getFarmMapData(
-                        farmId, getOwnerId(httpRequest)));
+                        farmId, user.getId(), user.getRole()));
     }
 
     @GetMapping("/farms/filter")
-public ResponseEntity<List<FarmMapResponse>> filterMyFarms(
-        HttpServletRequest request,
-        @RequestParam(required = false) String farmName,
-        @RequestParam(required = false) String farmStatus,
-        @RequestParam(required = false) String crop,
-        @RequestParam(required = false) String plotName,
-        @RequestParam(required = false) String plotStatus) {
+    public ResponseEntity<List<FarmMapResponse>> filterMyFarms(
+            HttpServletRequest request,
+            @RequestParam(required = false) String farmName,
+            @RequestParam(required = false) String farmStatus,
+            @RequestParam(required = false) String crop,
+            @RequestParam(required = false) String plotName,
+            @RequestParam(required = false) String plotStatus) {
+        User user = getAuthenticatedUser(request);
+        return ResponseEntity.ok(
+                gisMapDataService.filterMyFarms(
+                        user.getId(), user.getRole(),
+                        farmName, farmStatus, crop, plotName, plotStatus));
+    }
 
-    User user = (User) request.getAttribute("authenticatedUser");
-
-    return ResponseEntity.ok(
-            gisMapDataService.filterMyFarms(
-                    user.getId(),
-                    farmName,
-                    farmStatus,
-                    crop,
-                    plotName,
-                    plotStatus
-            )
-    );
-}
-
-@GetMapping("/farms/{farmId}/plots/filter")
-public ResponseEntity<List<PlotMapResponse>> filterPlots(
-        @PathVariable Long farmId,
-        HttpServletRequest request,
-        @RequestParam(required = false) String plotName,
-        @RequestParam(required = false) String plotStatus,
-        @RequestParam(required = false) String crop) {
-
-    User user = (User) request.getAttribute("authenticatedUser");
-
-    return ResponseEntity.ok(
-            gisMapDataService.filterPlots(
-                    farmId,
-                    user.getId(),
-                    plotName,
-                    plotStatus,
-                    crop
-            )
-    );
-}
+    @GetMapping("/farms/{farmId}/plots/filter")
+    public ResponseEntity<List<PlotMapResponse>> filterPlots(
+            @PathVariable Long farmId,
+            HttpServletRequest request,
+            @RequestParam(required = false) String plotName,
+            @RequestParam(required = false) String plotStatus,
+            @RequestParam(required = false) String crop) {
+        User user = getAuthenticatedUser(request);
+        return ResponseEntity.ok(
+                gisMapDataService.filterPlots(
+                        farmId, user.getId(), user.getRole(),
+                        plotName, plotStatus, crop));
+    }
 }

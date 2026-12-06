@@ -1,6 +1,7 @@
 
 package com.backend.service;
 
+import com.backend.dto.farm.AvailableWorkerResponse;
 import com.backend.dto.farm.WorkerAssignmentRequest;
 import com.backend.dto.farm.WorkerAssignmentResponse;
 import com.backend.entity.Farm;
@@ -29,6 +30,9 @@ public class FarmWorkerAssignmentService {
     private final UserRepository userRepository;
     private final FarmWorkerAssignmentRepository assignmentRepository;
 
+    /**
+     * Assign a farmer or field worker to a farm.
+     */
     public WorkerAssignmentResponse assignWorker(
             Long farmId,
             Long userId,
@@ -39,12 +43,17 @@ public class FarmWorkerAssignmentService {
 
         User worker = userRepository.findById(request.getWorkerId())
                 .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Worker not found"));
+                        HttpStatus.NOT_FOUND,
+                        "Worker not found"));
 
-        if (!"FIELD_WORKER".equalsIgnoreCase(worker.getRole())) {
+        String workerRole = worker.getRole() == null
+                ? ""
+                : worker.getRole().toUpperCase(Locale.ROOT);
+
+        if (!List.of("FARMER", "FIELD_WORKER").contains(workerRole)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Selected user is not a field worker");
+                    "Only farmers and field workers can be assigned");
         }
 
         if (!"ACTIVE".equalsIgnoreCase(worker.getStatus())) {
@@ -55,9 +64,10 @@ public class FarmWorkerAssignmentService {
 
         if (assignmentRepository.existsByFarmIdAndWorkerId(
                 farmId, worker.getId())) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Worker is already assigned to this farm");
+                    "User is already assigned to this farm");
         }
 
         FarmWorkerAssignment assignment =
@@ -66,13 +76,18 @@ public class FarmWorkerAssignmentService {
                         .worker(worker)
                         .assignmentRole(request.getAssignmentRole())
                         .status(request.getStatus() == null
-                                ? "ACTIVE" : request.getStatus())
+                                ? "ACTIVE"
+                                : request.getStatus())
                         .notes(request.getNotes())
                         .build();
 
-        return mapToResponse(assignmentRepository.save(assignment));
+        return mapToResponse(
+                assignmentRepository.save(assignment));
     }
 
+    /**
+     * Get workers already assigned to a farm.
+     */
     @Transactional(readOnly = true)
     public List<WorkerAssignmentResponse> getFarmWorkers(
             Long farmId,
@@ -87,6 +102,38 @@ public class FarmWorkerAssignmentService {
                 .toList();
     }
 
+    /**
+     * Get active FARMER and FIELD_WORKER users
+     * who are not yet assigned to this farm.
+     */
+    @Transactional(readOnly = true)
+    public List<AvailableWorkerResponse> getAvailableWorkers(
+            Long farmId,
+            Long userId,
+            String role) {
+
+        getManageableFarm(farmId, userId, role);
+
+        return userRepository.findByRoleInAndStatusIgnoreCase(
+                        List.of("FARMER", "FIELD_WORKER"),
+                        "ACTIVE")
+                .stream()
+                .filter(worker -> !assignmentRepository
+                        .existsByFarmIdAndWorkerId(
+                                farmId,
+                                worker.getId()))
+                .map(worker -> AvailableWorkerResponse.builder()
+                        .id(worker.getId())
+                        .name(worker.getName())
+                        .email(worker.getEmail())
+                        .mobile(worker.getMobile())
+                        .build())
+                .toList();
+    }
+
+    /**
+     * Get one worker assignment.
+     */
     @Transactional(readOnly = true)
     public WorkerAssignmentResponse getAssignment(
             Long farmId,
@@ -96,9 +143,13 @@ public class FarmWorkerAssignmentService {
 
         getReadableFarm(farmId, userId, role);
 
-        return mapToResponse(findAssignment(farmId, assignmentId));
+        return mapToResponse(
+                findAssignment(farmId, assignmentId));
     }
 
+    /**
+     * Update an existing worker assignment.
+     */
     public WorkerAssignmentResponse updateAssignment(
             Long farmId,
             Long assignmentId,
@@ -111,16 +162,22 @@ public class FarmWorkerAssignmentService {
         FarmWorkerAssignment assignment =
                 findAssignment(farmId, assignmentId);
 
-        assignment.setAssignmentRole(request.getAssignmentRole());
+        assignment.setAssignmentRole(
+                request.getAssignmentRole());
+
         assignment.setNotes(request.getNotes());
 
         if (request.getStatus() != null) {
             assignment.setStatus(request.getStatus());
         }
 
-        return mapToResponse(assignmentRepository.save(assignment));
+        return mapToResponse(
+                assignmentRepository.save(assignment));
     }
 
+    /**
+     * Remove a worker from a farm.
+     */
     public void removeWorker(
             Long farmId,
             Long assignmentId,
@@ -135,19 +192,27 @@ public class FarmWorkerAssignmentService {
         assignmentRepository.delete(assignment);
     }
 
+    /**
+     * Check whether the user can read the farm.
+     */
     private Farm getReadableFarm(
-            Long farmId, Long userId, String role) {
+            Long farmId,
+            Long userId,
+            String role) {
 
         if ("ADMIN".equalsIgnoreCase(role)) {
             return farmRepository.findById(farmId)
                     .orElseThrow(() -> new ResponseStatusException(
-                            HttpStatus.NOT_FOUND, "Farm not found"));
+                            HttpStatus.NOT_FOUND,
+                            "Farm not found"));
         }
 
         if ("FARMER".equalsIgnoreCase(role)) {
-            return farmRepository.findByIdAndOwnerId(farmId, userId)
+            return farmRepository.findByIdAndOwnerId(
+                            farmId, userId)
                     .orElseThrow(() -> new ResponseStatusException(
-                            HttpStatus.NOT_FOUND, "Farm not found"));
+                            HttpStatus.NOT_FOUND,
+                            "Farm not found"));
         }
 
         throw new ResponseStatusException(
@@ -155,19 +220,27 @@ public class FarmWorkerAssignmentService {
                 "You are not allowed to view farm workers");
     }
 
+    /**
+     * Check whether the user can manage the farm.
+     */
     private Farm getManageableFarm(
-            Long farmId, Long userId, String role) {
+            Long farmId,
+            Long userId,
+            String role) {
 
         if ("ADMIN".equalsIgnoreCase(role)) {
             return farmRepository.findById(farmId)
                     .orElseThrow(() -> new ResponseStatusException(
-                            HttpStatus.NOT_FOUND, "Farm not found"));
+                            HttpStatus.NOT_FOUND,
+                            "Farm not found"));
         }
 
         if ("FARMER".equalsIgnoreCase(role)) {
-            return farmRepository.findByIdAndOwnerId(farmId, userId)
+            return farmRepository.findByIdAndOwnerId(
+                            farmId, userId)
                     .orElseThrow(() -> new ResponseStatusException(
-                            HttpStatus.NOT_FOUND, "Farm not found"));
+                            HttpStatus.NOT_FOUND,
+                            "Farm not found"));
         }
 
         throw new ResponseStatusException(
@@ -175,8 +248,12 @@ public class FarmWorkerAssignmentService {
                 "You are not allowed to manage farm workers");
     }
 
+    /**
+     * Find an assignment belonging to the specified farm.
+     */
     private FarmWorkerAssignment findAssignment(
-            Long farmId, Long assignmentId) {
+            Long farmId,
+            Long assignmentId) {
 
         return assignmentRepository
                 .findByIdAndFarmId(assignmentId, farmId)
@@ -185,6 +262,9 @@ public class FarmWorkerAssignmentService {
                         "Worker assignment not found"));
     }
 
+    /**
+     * Convert assignment entity into response DTO.
+     */
     private WorkerAssignmentResponse mapToResponse(
             FarmWorkerAssignment assignment) {
 

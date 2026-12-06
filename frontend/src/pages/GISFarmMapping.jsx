@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from 'react';
 
 import {
@@ -136,6 +135,7 @@ function parseBoundary(value) {
 
   if (data?.data) data = data.data;
   if (data?.boundary) data = data.boundary;
+
   if (data?.boundaryGeoJson) {
     return parseBoundary(data.boundaryGeoJson);
   }
@@ -154,8 +154,6 @@ function parseBoundary(value) {
 
   if (!Array.isArray(data)) return [];
 
-  // GeoJSON format: [longitude, latitude]
-  // Leaflet format: [latitude, longitude]
   if (
     data.length > 0 &&
     Array.isArray(data[0]) &&
@@ -163,7 +161,6 @@ function parseBoundary(value) {
   ) {
     let pairs = data;
 
-    // Handle an extra polygon nesting level.
     if (Array.isArray(pairs[0]) && Array.isArray(pairs[0][0])) {
       pairs = pairs[0];
     }
@@ -175,12 +172,8 @@ function parseBoundary(value) {
           typeof pair[0] === 'number' &&
           typeof pair[1] === 'number'
       )
-      .map(([lng, lat]) => ({
-        lat,
-        lng,
-      }));
+      .map(([lng, lat]) => ({ lat, lng }));
 
-    // Remove duplicate closing point, if present.
     if (points.length > 1) {
       const first = points[0];
       const last = points[points.length - 1];
@@ -193,7 +186,6 @@ function parseBoundary(value) {
     return points;
   }
 
-  // Also accept an array of {lat, lng} objects.
   return data
     .filter(
       (point) =>
@@ -244,10 +236,8 @@ function MapFitBounds({ points }) {
 
 export default function GISFarmMapping() {
   const [farms, setFarms] = useState([]);
-
   const [selectedFarmId, setSelectedFarmId] = useState('');
   const [selectedPlotId, setSelectedPlotId] = useState('');
-
   const [points, setPoints] = useState([]);
 
   const [latitude, setLatitude] = useState('');
@@ -275,19 +265,11 @@ export default function GISFarmMapping() {
     [selectedFarm]
   );
 
-  const selectedPlot = useMemo(
-    () =>
-      plots.find(
-        (plot) => String(getPlotId(plot)) === String(selectedPlotId)
-      ) ?? null,
-    [plots, selectedPlotId]
-  );
-
-  const totalFarmArea = selectedFarm?.farmArea ?? selectedFarm?.area ?? 0;
+  const totalFarmArea =
+    selectedFarm?.farmArea ?? selectedFarm?.area ?? 0;
 
   const totalPlots = plots.length;
 
-  // Load farms from backend.
   useEffect(() => {
     let active = true;
 
@@ -305,17 +287,14 @@ export default function GISFarmMapping() {
 
         if (farmList.length > 0) {
           const firstFarm = farmList[0];
-          const firstFarmId = getFarmId(firstFarm);
 
-          setSelectedFarmId(String(firstFarmId));
+          setSelectedFarmId(String(getFarmId(firstFarm)));
 
           const firstPlot = firstFarm?.plots?.[0];
 
-          if (firstPlot) {
-            setSelectedPlotId(String(getPlotId(firstPlot)));
-          } else {
-            setSelectedPlotId('');
-          }
+          setSelectedPlotId(
+            firstPlot ? String(getPlotId(firstPlot)) : ''
+          );
         } else {
           setSelectedFarmId('');
           setSelectedPlotId('');
@@ -336,7 +315,6 @@ export default function GISFarmMapping() {
     };
   }, []);
 
-  // Load selected plot boundary from backend.
   useEffect(() => {
     let active = true;
 
@@ -371,10 +349,15 @@ export default function GISFarmMapping() {
       } catch (err) {
         if (!active) return;
 
-        // A plot without a saved boundary can return an empty response
-        // or a not-found response. Keep it ready for new points.
-        setPoints([]);
-        setHasSavedBoundary(false);
+        if (err.status === 404) {
+          setPoints([]);
+          setHasSavedBoundary(false);
+          return;
+        }
+
+        setError(
+          err.message || 'Unable to load the saved plot boundary.'
+        );
       }
     }
 
@@ -419,10 +402,6 @@ export default function GISFarmMapping() {
     setError('');
   }
 
-  function handleMapClick(point) {
-    addPoint(point);
-  }
-
   function addManualCoordinate() {
     setError('');
     setSuccess('');
@@ -458,6 +437,7 @@ export default function GISFarmMapping() {
     setPoints((previous) =>
       previous.filter((_, pointIndex) => pointIndex !== index)
     );
+
     setSuccess('');
   }
 
@@ -481,7 +461,6 @@ export default function GISFarmMapping() {
       return;
     }
 
-    // Backend expects GeoJSON coordinate order: [longitude, latitude].
     const coordinates = points.map((point) => [
       point.lng,
       point.lat,
@@ -529,74 +508,70 @@ export default function GISFarmMapping() {
 
         {loading ? (
           <p>Loading farm information...</p>
+        ) : farms.length === 0 ? (
+          <div
+            style={{
+              padding: '15px',
+              borderRadius: '8px',
+              background: '#fff8e8',
+              color: '#8a641c',
+            }}
+          >
+            No farms found for this account. Please add a farm in
+            Farm Management first.
+          </div>
         ) : (
-          <>
-            {farms.length === 0 ? (
-              <div
-                style={{
-                  padding: '15px',
-                  borderRadius: '8px',
-                  background: '#fff8e8',
-                  color: '#8a641c',
-                }}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: '18px',
+              marginTop: '20px',
+            }}
+          >
+            <div>
+              <label style={styles.label}>Select Farm</label>
+
+              <select
+                style={styles.select}
+                value={selectedFarmId}
+                onChange={handleFarmChange}
               >
-                No farms found for this account. Please add a farm in
-                Farm Management first.
-              </div>
-            ) : (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                  gap: '18px',
-                  marginTop: '20px',
-                }}
+                {farms.map((farm) => (
+                  <option
+                    key={getFarmId(farm)}
+                    value={String(getFarmId(farm))}
+                  >
+                    {getFarmName(farm)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label style={styles.label}>Select Plot</label>
+
+              <select
+                style={styles.select}
+                value={selectedPlotId}
+                onChange={handlePlotChange}
+                disabled={plots.length === 0}
               >
-                <div>
-                  <label style={styles.label}>Select Farm</label>
-
-                  <select
-                    style={styles.select}
-                    value={selectedFarmId}
-                    onChange={handleFarmChange}
-                  >
-                    {farms.map((farm) => (
-                      <option
-                        key={getFarmId(farm)}
-                        value={String(getFarmId(farm))}
-                      >
-                        {getFarmName(farm)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label style={styles.label}>Select Plot</label>
-
-                  <select
-                    style={styles.select}
-                    value={selectedPlotId}
-                    onChange={handlePlotChange}
-                    disabled={plots.length === 0}
-                  >
-                    {plots.length === 0 ? (
-                      <option value="">No plots available</option>
-                    ) : (
-                      plots.map((plot) => (
-                        <option
-                          key={getPlotId(plot)}
-                          value={String(getPlotId(plot))}
-                        >
-                          {getPlotName(plot)}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-              </div>
-            )}
-          </>
+                {plots.length === 0 ? (
+                  <option value="">No plots available</option>
+                ) : (
+                  plots.map((plot) => (
+                    <option
+                      key={getPlotId(plot)}
+                      value={String(getPlotId(plot))}
+                    >
+                      {getPlotName(plot)}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
         )}
       </div>
 
@@ -617,7 +592,8 @@ export default function GISFarmMapping() {
           <div style={styles.card}>
             <div style={styles.muted}>Total Farm Area</div>
             <h3>
-              {totalFarmArea} {selectedFarm.farmAreaUnit ?? selectedFarm.areaUnit ?? ''}
+              {totalFarmArea}{' '}
+              {selectedFarm.farmAreaUnit ?? selectedFarm.areaUnit ?? ''}
             </h3>
           </div>
 
@@ -722,7 +698,7 @@ export default function GISFarmMapping() {
 
             <MapClickHandler
               enabled={mapClickEnabled}
-              onMapClick={handleMapClick}
+              onMapClick={addPoint}
             />
 
             <MapFitBounds points={points} />
@@ -801,6 +777,7 @@ export default function GISFarmMapping() {
         >
           <div>
             <label style={styles.label}>Latitude</label>
+
             <input
               type="number"
               step="any"
@@ -813,6 +790,7 @@ export default function GISFarmMapping() {
 
           <div>
             <label style={styles.label}>Longitude</label>
+
             <input
               type="number"
               step="any"

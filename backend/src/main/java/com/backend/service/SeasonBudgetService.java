@@ -9,21 +9,22 @@ import com.backend.entity.BudgetAllocation;
 import com.backend.entity.CropCycle;
 import com.backend.entity.Farm;
 import com.backend.entity.SeasonBudget;
+import com.backend.entity.User;
+import com.backend.entity.StockMovement.MovementType;
 import com.backend.repository.BudgetAllocationRepository;
 import com.backend.repository.CropCycleRepository;
 import com.backend.repository.FarmRepository;
 import com.backend.repository.SeasonBudgetRepository;
 import com.backend.repository.StockMovementRepository;
-import com.backend.entity.StockMovement.MovementType;
+import com.backend.repository.LabourAttendanceRepository;
+import com.backend.repository.EquipmentUsageRepository;
+import com.backend.repository.CropActivityRepository;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import com.backend.repository.LabourAttendanceRepository;
-import com.backend.repository.EquipmentUsageRepository;
-import com.backend.repository.CropActivityRepository;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -58,17 +59,19 @@ public class SeasonBudgetService {
     public SeasonBudgetResponse createBudget(
             Long farmId,
             SeasonBudgetRequest request,
-            Long ownerId) {
+            User user) {
 
-        getOwnedFarm(farmId, ownerId);
+        getAccessibleFarm(farmId, user);
 
-        CropCycle cropCycle = cropCycleRepository.findById(request.getCropCycleId())
+        CropCycle cropCycle = cropCycleRepository
+                .findById(request.getCropCycleId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Crop cycle not found"));
 
         if (!cropCycle.getPlot().getFarm().getId().equals(farmId)) {
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Crop cycle not found in this farm");
+                    HttpStatus.NOT_FOUND,
+                    "Crop cycle not found in this farm");
         }
 
         if (seasonBudgetRepository.existsByCropCycleId(cropCycle.getId())) {
@@ -90,9 +93,9 @@ public class SeasonBudgetService {
             Long farmId,
             Long budgetId,
             BudgetAllocationRequest request,
-            Long ownerId) {
+            User user) {
 
-        SeasonBudget budget = getOwnedBudget(farmId, budgetId, ownerId);
+        SeasonBudget budget = getAccessibleBudget(farmId, budgetId, user);
 
         String category = request.getCategory().trim().toUpperCase();
 
@@ -101,10 +104,12 @@ public class SeasonBudgetService {
                     HttpStatus.BAD_REQUEST, "Invalid budget category");
         }
 
-        if (budgetAllocationRepository.existsBySeasonBudgetIdAndCategoryIgnoreCase(
-                budgetId, category)) {
+        if (budgetAllocationRepository
+                .existsBySeasonBudgetIdAndCategoryIgnoreCase(
+                        budgetId, category)) {
             throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "Category allocation already exists");
+                    HttpStatus.CONFLICT,
+                    "Category allocation already exists");
         }
 
         BigDecimal allocatedSoFar = budgetAllocationRepository
@@ -113,7 +118,8 @@ public class SeasonBudgetService {
                 .map(BudgetAllocation::getAllocatedAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal newTotal = allocatedSoFar.add(request.getAllocatedAmount());
+        BigDecimal newTotal =
+                allocatedSoFar.add(request.getAllocatedAmount());
 
         if (newTotal.compareTo(budget.getTotalBudget()) > 0) {
             throw new ResponseStatusException(
@@ -128,8 +134,8 @@ public class SeasonBudgetService {
                 .notes(request.getNotes())
                 .build();
 
-
-        BudgetAllocation saved = budgetAllocationRepository.save(allocation);
+        BudgetAllocation saved =
+                budgetAllocationRepository.save(allocation);
 
         BigDecimal actualExpense =
                 calculateActualExpense(budget, category);
@@ -140,8 +146,7 @@ public class SeasonBudgetService {
         BigDecimal utilization =
                 calculateUtilization(
                         actualExpense,
-                        saved.getAllocatedAmount()
-                );
+                        saved.getAllocatedAmount());
 
         return BudgetCategoryResponse.builder()
                 .id(saved.getId())
@@ -150,34 +155,37 @@ public class SeasonBudgetService {
                 .actualExpense(actualExpense)
                 .remainingAmount(remainingAmount)
                 .utilizationPercentage(utilization)
-                .alert(utilization.compareTo(new BigDecimal("90.00")) >= 0)
+                .alert(utilization.compareTo(
+                        new BigDecimal("90.00")) >= 0)
                 .notes(saved.getNotes())
                 .build();
-
     }
 
     @Transactional(readOnly = true)
     public SeasonBudgetResponse getBudget(
             Long farmId,
             Long budgetId,
-            Long ownerId) {
+            User user) {
 
-        return toResponse(getOwnedBudget(farmId, budgetId, ownerId));
+        return toResponse(
+                getAccessibleBudget(farmId, budgetId, user));
     }
 
     @Transactional(readOnly = true)
     public SeasonBudgetResponse getBudgetByCropCycle(
             Long farmId,
             Long cropCycleId,
-            Long ownerId) {
+            User user) {
 
-        getOwnedFarm(farmId, ownerId);
+        getAccessibleFarm(farmId, user);
 
-        SeasonBudget budget = seasonBudgetRepository.findByCropCycleId(cropCycleId)
+        SeasonBudget budget = seasonBudgetRepository
+                .findByCropCycleId(cropCycleId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Budget not found"));
 
-        if (!budget.getCropCycle().getPlot().getFarm().getId().equals(farmId)) {
+        if (!budget.getCropCycle().getPlot()
+                .getFarm().getId().equals(farmId)) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND, "Budget not found");
         }
@@ -185,22 +193,63 @@ public class SeasonBudgetService {
         return toResponse(budget);
     }
 
-    private Farm getOwnedFarm(Long farmId, Long ownerId) {
-        return farmRepository.findByIdAndOwnerId(farmId, ownerId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Farm not found"));
+    // Get all budgets belonging to a farm
+    @Transactional(readOnly = true)
+    public List<SeasonBudgetResponse> getBudgetsByFarm(
+            Long farmId,
+            User user) {
+
+        getAccessibleFarm(farmId, user);
+
+        return seasonBudgetRepository
+                .findByCropCycle_Plot_Farm_Id(farmId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
 
-    private SeasonBudget getOwnedBudget(
-            Long farmId, Long budgetId, Long ownerId) {
+    // Role-based farm access
+    private Farm getAccessibleFarm(Long farmId, User user) {
 
-        getOwnedFarm(farmId, ownerId);
+        if (user == null || user.getRole() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "User not authenticated");
+        }
 
-        SeasonBudget budget = seasonBudgetRepository.findById(budgetId)
+        String role = user.getRole().trim().toUpperCase();
+
+        if ("ADMIN".equals(role)) {
+            return farmRepository.findById(farmId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Farm not found"));
+        }
+
+        if ("FARMER".equals(role)) {
+            return farmRepository.findByIdAndOwnerId(
+                            farmId, user.getId())
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Farm not found"));
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "You are not allowed to access farm budgets");
+    }
+
+    private SeasonBudget getAccessibleBudget(
+            Long farmId,
+            Long budgetId,
+            User user) {
+
+        getAccessibleFarm(farmId, user);
+
+        SeasonBudget budget = seasonBudgetRepository
+                .findById(budgetId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Budget not found"));
 
-        if (!budget.getCropCycle().getPlot().getFarm().getId().equals(farmId)) {
+        if (!budget.getCropCycle().getPlot()
+                .getFarm().getId().equals(farmId)) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND, "Budget not found");
         }
@@ -208,134 +257,129 @@ public class SeasonBudgetService {
         return budget;
     }
 
+    private SeasonBudgetResponse toResponse(SeasonBudget budget) {
 
-private SeasonBudgetResponse toResponse(SeasonBudget budget) {
+        List<BudgetCategoryResponse> allocations =
+                budgetAllocationRepository
+                        .findBySeasonBudgetId(budget.getId())
+                        .stream()
+                        .map(allocation -> {
 
-    List<BudgetCategoryResponse> allocations =
-            budgetAllocationRepository.findBySeasonBudgetId(budget.getId())
-                    .stream()
-                    .map(allocation -> {
+                            BigDecimal actualExpense =
+                                    calculateActualExpense(
+                                            budget,
+                                            allocation.getCategory());
 
-                        BigDecimal actualExpense =
-                                calculateActualExpense(
-                                        budget,
-                                        allocation.getCategory()
-                                );
+                            BigDecimal remainingAmount =
+                                    allocation.getAllocatedAmount()
+                                            .subtract(actualExpense);
 
-                        BigDecimal remainingAmount =
-                                allocation.getAllocatedAmount()
-                                        .subtract(actualExpense);
+                            BigDecimal utilization =
+                                    calculateUtilization(
+                                            actualExpense,
+                                            allocation.getAllocatedAmount());
 
-                        BigDecimal utilization =
-                                calculateUtilization(
-                                        actualExpense,
-                                        allocation.getAllocatedAmount()
-                                );
+                            return BudgetCategoryResponse.builder()
+                                    .id(allocation.getId())
+                                    .category(allocation.getCategory())
+                                    .allocatedAmount(
+                                            allocation.getAllocatedAmount())
+                                    .actualExpense(actualExpense)
+                                    .remainingAmount(remainingAmount)
+                                    .utilizationPercentage(utilization)
+                                    .alert(utilization.compareTo(
+                                            new BigDecimal("90.00")) >= 0)
+                                    .notes(allocation.getNotes())
+                                    .build();
+                        })
+                        .toList();
 
-                        return BudgetCategoryResponse.builder()
-                                .id(allocation.getId())
-                                .category(allocation.getCategory())
-                                .allocatedAmount(allocation.getAllocatedAmount())
-                                .actualExpense(actualExpense)
-                                .remainingAmount(remainingAmount)
-                                .utilizationPercentage(utilization)
-                                .alert(utilization.compareTo(new BigDecimal("90.00")) >= 0)
-                                .notes(allocation.getNotes())
-                                .build();
-                    })
-                    .toList();
+        BigDecimal totalAllocated = allocations.stream()
+                .map(BudgetCategoryResponse::getAllocatedAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-    BigDecimal totalAllocated = allocations.stream()
-            .map(BudgetCategoryResponse::getAllocatedAmount)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalActualExpense = allocations.stream()
+                .map(BudgetCategoryResponse::getActualExpense)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-    BigDecimal totalActualExpense = allocations.stream()
-        .map(BudgetCategoryResponse::getActualExpense)
-        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal overallUtilization = calculateUtilization(
+                totalActualExpense,
+                budget.getTotalBudget());
 
-    BigDecimal overallUtilization = calculateUtilization(
-            totalActualExpense,
-            budget.getTotalBudget()
-    );
+        boolean overallAlert =
+                overallUtilization.compareTo(
+                        new BigDecimal("90.00")) >= 0;
 
-    boolean overallAlert =
-            overallUtilization.compareTo(new BigDecimal("90.00")) >= 0;
+        BigDecimal unallocatedBudget =
+                budget.getTotalBudget().subtract(totalAllocated);
 
-    BigDecimal unallocatedBudget = budget.getTotalBudget()
-        .subtract(totalAllocated);
+        BigDecimal remainingBudget =
+                budget.getTotalBudget().subtract(totalActualExpense);
 
-    BigDecimal remainingBudget = budget.getTotalBudget()
-        .subtract(totalActualExpense);
+        CropCycle cropCycle = budget.getCropCycle();
 
-    CropCycle cropCycle = budget.getCropCycle();
-
-    return SeasonBudgetResponse.builder()
-            .id(budget.getId())
-            .cropCycleId(cropCycle.getId())
-            .cropName(cropCycle.getCropName())
-            .season(cropCycle.getSeason())
-            .totalBudget(budget.getTotalBudget())
-            .totalAllocated(totalAllocated)
-            .actualExpense(totalActualExpense)
-            .alert(overallAlert)
-            .unallocatedBudget(unallocatedBudget)
-            .remainingBudget(remainingBudget)
-            .allocations(allocations)
-            .notes(budget.getNotes())
-            .createdAt(budget.getCreatedAt())
-            .updatedAt(budget.getUpdatedAt())
-            .build();
-}
+        return SeasonBudgetResponse.builder()
+                .id(budget.getId())
+                .cropCycleId(cropCycle.getId())
+                .cropName(cropCycle.getCropName())
+                .season(cropCycle.getSeason())
+                .totalBudget(budget.getTotalBudget())
+                .totalAllocated(totalAllocated)
+                .actualExpense(totalActualExpense)
+                .alert(overallAlert)
+                .unallocatedBudget(unallocatedBudget)
+                .remainingBudget(remainingBudget)
+                .allocations(allocations)
+                .notes(budget.getNotes())
+                .createdAt(budget.getCreatedAt())
+                .updatedAt(budget.getUpdatedAt())
+                .build();
+    }
 
     private BigDecimal calculateActualExpense(
             SeasonBudget budget,
             String category) {
 
+        Long cropCycleId = budget.getCropCycle().getId();
+
         if ("LABOUR".equalsIgnoreCase(category)) {
             return labourAttendanceRepository
                     .sumDailyWageByCropCycleIdAndStatus(
-                            budget.getCropCycle().getId(),
-                            "PRESENT"
-                    );
+                            cropCycleId, "PRESENT");
         }
+
         if ("MACHINERY".equalsIgnoreCase(category)) {
             return equipmentUsageRepository
-                    .sumTotalCostByCropCycleId(
-                            budget.getCropCycle().getId()
-                    );
+                    .sumTotalCostByCropCycleId(cropCycleId);
         }
 
         if ("CROP_ACTIVITY".equalsIgnoreCase(category)) {
-            return cropActivityRepository.sumActivityCostByCropCycleId(
-                    budget.getCropCycle().getId()
-            );
+            return cropActivityRepository
+                    .sumActivityCostByCropCycleId(cropCycleId);
         }
+
         if ("SEEDS".equalsIgnoreCase(category)) {
-        return stockMovementRepository.sumConsumedCostByCropCycleAndCategory(
-                budget.getCropCycle().getId(),
-                MovementType.OUT,
-                "Seeds"
-        );
+            return stockMovementRepository
+                    .sumConsumedCostByCropCycleAndCategory(
+                            cropCycleId, MovementType.OUT, "Seeds");
         }
 
         if ("FERTILIZERS".equalsIgnoreCase(category)) {
-        return stockMovementRepository.sumConsumedCostByCropCycleAndCategory(
-                budget.getCropCycle().getId(),
-                MovementType.OUT,
-                "Fertilizers"
-        );
-        }
-        if ("PESTICIDES".equalsIgnoreCase(category)) {
-        return stockMovementRepository.sumConsumedCostByCropCycleAndCategory(
-                budget.getCropCycle().getId(),
-                MovementType.OUT,
-                "Pesticides"
-        );
+            return stockMovementRepository
+                    .sumConsumedCostByCropCycleAndCategory(
+                            cropCycleId, MovementType.OUT, "Fertilizers");
         }
 
-        // Other categories will be integrated separately.
+        if ("PESTICIDES".equalsIgnoreCase(category)) {
+            return stockMovementRepository
+                    .sumConsumedCostByCropCycleAndCategory(
+                            cropCycleId, MovementType.OUT, "Pesticides");
+        }
+
+        // IRRIGATION and OTHER are not integrated yet.
         return BigDecimal.ZERO;
     }
+
     private BigDecimal calculateUtilization(
             BigDecimal actualExpense,
             BigDecimal allocatedAmount) {
@@ -346,6 +390,9 @@ private SeasonBudgetResponse toResponse(SeasonBudget budget) {
 
         return actualExpense
                 .multiply(BigDecimal.valueOf(100))
-                .divide(allocatedAmount, 2, RoundingMode.HALF_UP);
+                .divide(
+                        allocatedAmount,
+                        2,
+                        RoundingMode.HALF_UP);
     }
 }

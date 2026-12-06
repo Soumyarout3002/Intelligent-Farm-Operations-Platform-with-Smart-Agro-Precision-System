@@ -27,6 +27,7 @@ public class PlotService {
     private final PlotRepository plotRepository;
     private final FarmWorkerAssignmentRepository assignmentRepository;
 
+    // CREATE PLOT
     public PlotResponse createPlot(
             Long farmId, PlotRequest request, Long ownerId) {
 
@@ -34,6 +35,7 @@ public class PlotService {
 
         if (plotRepository.existsByFarmIdAndNameIgnoreCase(
                 farmId, request.getName().trim())) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "A plot with this name already exists in this farm"
@@ -52,6 +54,7 @@ public class PlotService {
         return toResponse(plotRepository.save(plot));
     }
 
+    // GET ALL PLOTS OF A FARM
     @Transactional(readOnly = true)
     public List<PlotResponse> getFarmPlots(
             Long farmId, Long userId, String role) {
@@ -64,6 +67,7 @@ public class PlotService {
                 .toList();
     }
 
+    // GET SINGLE PLOT
     @Transactional(readOnly = true)
     public PlotResponse getPlot(
             Long farmId, Long plotId, Long userId, String role) {
@@ -73,6 +77,7 @@ public class PlotService {
         return toResponse(getPlotById(farmId, plotId));
     }
 
+    // UPDATE PLOT
     public PlotResponse updatePlot(
             Long farmId,
             Long plotId,
@@ -85,6 +90,7 @@ public class PlotService {
 
         if (plotRepository.existsByFarmIdAndNameIgnoreCaseAndIdNot(
                 farmId, request.getName().trim(), plotId)) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Another plot already uses this name"
@@ -100,6 +106,7 @@ public class PlotService {
         return toResponse(plotRepository.save(plot));
     }
 
+    // DELETE PLOT
     public void deletePlot(
             Long farmId, Long plotId, Long ownerId) {
 
@@ -110,45 +117,65 @@ public class PlotService {
         plotRepository.delete(plot);
     }
 
+    // CHECK FARM ACCESS
     private Farm getReadableFarm(
-        Long farmId, Long userId, String role) {
+            Long farmId, Long userId, String role) {
 
-    if ("ADMIN".equalsIgnoreCase(role)) {
-        return farmRepository.findById(farmId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Farm not found"
-                ));
-    }
+        String normalizedRole = role == null
+                ? ""
+                : role.trim().toUpperCase();
 
-    if ("FIELD_WORKER".equalsIgnoreCase(role)) {
-
-        boolean assigned = assignmentRepository
-                .findByWorker_IdAndStatusIgnoreCase(
-                        userId, "ACTIVE")
-                .stream()
-                .anyMatch(assignment ->
-                        assignment.getFarm() != null
-                        && assignment.getFarm().getId().equals(farmId));
-
-        if (!assigned) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Farm not found or not assigned to this worker"
-            );
+        // Support both ADMIN and ROLE_ADMIN
+        if (normalizedRole.startsWith("ROLE_")) {
+            normalizedRole = normalizedRole.substring(5);
         }
 
-        return farmRepository.findById(farmId)
-                .orElseThrow(() -> new ResponseStatusException(
+        System.out.println("DEBUG PlotService - Farm ID: " + farmId);
+        System.out.println("DEBUG PlotService - User ID: " + userId);
+        System.out.println("DEBUG PlotService - Role: " + role);
+
+        // ADMIN CAN ACCESS ALL FARMS
+        if ("ADMIN".equals(normalizedRole)) {
+
+            return farmRepository.findById(farmId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Farm not found: " + farmId
+                    ));
+        }
+
+        // FIELD WORKER CAN ACCESS ASSIGNED FARMS
+        if ("FIELD_WORKER".equals(normalizedRole)) {
+
+            boolean assigned = assignmentRepository
+                    .findByWorker_IdAndStatusIgnoreCase(
+                            userId, "ACTIVE")
+                    .stream()
+                    .anyMatch(assignment ->
+                            assignment.getFarm() != null
+                            && assignment.getFarm().getId().equals(farmId));
+
+            if (!assigned) {
+                throw new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "Farm not found"
-                ));
+                        "Farm not found or not assigned to this worker"
+                );
+            }
+
+            return farmRepository.findById(farmId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Farm not found"
+                    ));
+        }
+
+        // FARMER CAN ACCESS OWN FARM
+        return getOwnedFarm(farmId, userId);
     }
 
-    return getOwnedFarm(farmId, userId);
-}
-
+    // GET FARM OWNED BY USER
     private Farm getOwnedFarm(Long farmId, Long ownerId) {
+
         return farmRepository.findByIdAndOwnerId(farmId, ownerId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -156,7 +183,9 @@ public class PlotService {
                 ));
     }
 
+    // GET PLOT BY FARM ID AND PLOT ID
     private Plot getPlotById(Long farmId, Long plotId) {
+
         return plotRepository.findByIdAndFarmId(plotId, farmId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -164,7 +193,9 @@ public class PlotService {
                 ));
     }
 
+    // CONVERT ENTITY TO RESPONSE DTO
     private PlotResponse toResponse(Plot plot) {
+
         return PlotResponse.builder()
                 .id(plot.getId())
                 .name(plot.getName())

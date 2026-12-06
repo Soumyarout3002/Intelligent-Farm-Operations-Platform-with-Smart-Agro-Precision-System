@@ -30,8 +30,7 @@ public class InventoryItemController {
         User user = getAuthenticatedUser(httpRequest);
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(inventoryItemService.createItem(
-                        farmId, request, user.getId()));
+                .body(inventoryItemService.createItem(farmId, request, user));
     }
 
     @GetMapping
@@ -42,8 +41,7 @@ public class InventoryItemController {
         User user = getAuthenticatedUser(request);
 
         return ResponseEntity.ok(
-                inventoryItemService.getFarmItems(
-                        farmId, user.getId()));
+                inventoryItemService.getFarmItems(farmId, user));
     }
 
     @GetMapping("/{itemId}")
@@ -55,8 +53,7 @@ public class InventoryItemController {
         User user = getAuthenticatedUser(request);
 
         return ResponseEntity.ok(
-                inventoryItemService.getItemById(
-                        farmId, itemId, user.getId()));
+                inventoryItemService.getItemById(farmId, itemId, user));
     }
 
     @PutMapping("/{itemId}")
@@ -70,7 +67,7 @@ public class InventoryItemController {
 
         return ResponseEntity.ok(
                 inventoryItemService.updateItem(
-                        farmId, itemId, itemRequest, user.getId()));
+                        farmId, itemId, itemRequest, user));
     }
 
     @DeleteMapping("/{itemId}")
@@ -81,8 +78,7 @@ public class InventoryItemController {
 
         User user = getAuthenticatedUser(request);
 
-        inventoryItemService.deleteItem(
-                farmId, itemId, user.getId());
+        inventoryItemService.deleteItem(farmId, itemId, user);
 
         return ResponseEntity.noContent().build();
     }

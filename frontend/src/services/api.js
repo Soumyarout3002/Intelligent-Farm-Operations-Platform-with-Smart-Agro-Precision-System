@@ -42,9 +42,15 @@ export async function request(
   }
 
   if (!res.ok) {
-    throw new Error(
+    const error = new Error(
       data.message || `Request failed (${res.status})`
     );
+
+    // Keep HTTP status for handling expected 404 responses.
+    error.status = res.status;
+    error.response = data;
+
+    throw error;
   }
 
   return data;

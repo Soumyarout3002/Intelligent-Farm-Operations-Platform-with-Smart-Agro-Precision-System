@@ -27,11 +27,14 @@ public class FarmService {
     private final UserRepository userRepository;
     private final FarmWorkerAssignmentRepository assignmentRepository;
 
+    // CREATE FARM
     public FarmResponse createFarm(FarmRequest request, Long ownerId) {
+
         User owner = getUser(ownerId);
 
         if (farmRepository.existsByNameIgnoreCaseAndOwnerId(
                 request.getName().trim(), ownerId)) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "A farm with this name already exists"
@@ -54,41 +57,49 @@ public class FarmService {
         return toResponse(farmRepository.save(farm));
     }
 
-    // Get farms visible to the authenticated user.
+    // GET FARMS VISIBLE TO AUTHENTICATED USER
     @Transactional(readOnly = true)
     public List<FarmResponse> getMyFarms(Long userId, String role) {
 
-        // Admin can view all farms.
-        if ("ADMIN".equalsIgnoreCase(role)) {
+        String normalizedRole = normalizeRole(role);
+
+        // ADMIN CAN VIEW ALL FARMS
+        if ("ADMIN".equals(normalizedRole)) {
+
             return farmRepository.findAll()
                     .stream()
                     .map(this::toResponse)
                     .toList();
         }
 
-        // Field workers can view only actively assigned farms.
-        if ("FIELD_WORKER".equalsIgnoreCase(role)) {
+        // FIELD WORKERS CAN VIEW ASSIGNED FARMS
+        if ("FIELD_WORKER".equals(normalizedRole)) {
+
             return assignmentRepository
-                    .findByWorker_IdAndStatusIgnoreCase(userId, "ACTIVE")
+                    .findByWorker_IdAndStatusIgnoreCase(
+                            userId, "ACTIVE")
                     .stream()
                     .map(assignment -> toResponse(assignment.getFarm()))
                     .toList();
         }
 
-        // Farmers can view only their own farms.
+        // FARMERS CAN VIEW THEIR OWN FARMS
         return farmRepository.findByOwnerId(userId)
                 .stream()
                 .map(this::toResponse)
                 .toList();
     }
 
-    // Get one farm with role-based access.
+    // GET SINGLE FARM WITH ROLE-BASED ACCESS
     @Transactional(readOnly = true)
     public FarmResponse getFarmById(
             Long farmId, Long userId, String role) {
 
-        // Admin can view any farm.
-        if ("ADMIN".equalsIgnoreCase(role)) {
+        String normalizedRole = normalizeRole(role);
+
+        // ADMIN CAN VIEW ANY FARM
+        if ("ADMIN".equals(normalizedRole)) {
+
             Farm farm = farmRepository.findById(farmId)
                     .orElseThrow(() -> new ResponseStatusException(
                             HttpStatus.NOT_FOUND,
@@ -98,17 +109,19 @@ public class FarmService {
             return toResponse(farm);
         }
 
-        // Field workers can view only farms actively assigned to them.
-        if ("FIELD_WORKER".equalsIgnoreCase(role)) {
+        // FIELD WORKER CAN VIEW ASSIGNED FARMS
+        if ("FIELD_WORKER".equals(normalizedRole)) {
 
             boolean assigned = assignmentRepository
-                    .findByWorker_IdAndStatusIgnoreCase(userId, "ACTIVE")
+                    .findByWorker_IdAndStatusIgnoreCase(
+                            userId, "ACTIVE")
                     .stream()
                     .anyMatch(assignment ->
                             assignment.getFarm() != null
                             && assignment.getFarm().getId().equals(farmId));
 
             if (!assigned) {
+
                 throw new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Farm not found or not assigned to this worker"
@@ -124,11 +137,11 @@ public class FarmService {
             return toResponse(farm);
         }
 
-        // Farmers can view only farms they own.
+        // FARMERS CAN VIEW ONLY THEIR OWN FARMS
         return toResponse(getOwnedFarm(farmId, userId));
     }
 
-    // Update remains restricted to the farm owner.
+    // UPDATE FARM - OWNER ONLY
     public FarmResponse updateFarm(
             Long farmId, FarmRequest request, Long ownerId) {
 
@@ -144,6 +157,7 @@ public class FarmService {
 
         if ((request.getLatitude() == null) !=
                 (request.getLongitude() == null)) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Latitude and longitude must be provided together"
@@ -158,13 +172,33 @@ public class FarmService {
         return toResponse(farmRepository.save(farm));
     }
 
-    // Delete remains restricted to the farm owner.
+    // DELETE FARM - OWNER ONLY
     public void deleteFarm(Long farmId, Long ownerId) {
+
         Farm farm = getOwnedFarm(farmId, ownerId);
+
         farmRepository.delete(farm);
     }
 
+    // NORMALIZE USER ROLE
+    private String normalizeRole(String role) {
+
+        if (role == null || role.isBlank()) {
+            return "";
+        }
+
+        String normalizedRole = role.trim().toUpperCase();
+
+        if (normalizedRole.startsWith("ROLE_")) {
+            normalizedRole = normalizedRole.substring(5);
+        }
+
+        return normalizedRole;
+    }
+
+    // GET USER
     private User getUser(Long userId) {
+
         return userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -172,7 +206,9 @@ public class FarmService {
                 ));
     }
 
+    // GET FARM OWNED BY USER
     private Farm getOwnedFarm(Long farmId, Long ownerId) {
+
         return farmRepository.findByIdAndOwnerId(farmId, ownerId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -180,7 +216,9 @@ public class FarmService {
                 ));
     }
 
+    // CONVERT FARM ENTITY TO RESPONSE DTO
     private FarmResponse toResponse(Farm farm) {
+
         return FarmResponse.builder()
                 .id(farm.getId())
                 .name(farm.getName())

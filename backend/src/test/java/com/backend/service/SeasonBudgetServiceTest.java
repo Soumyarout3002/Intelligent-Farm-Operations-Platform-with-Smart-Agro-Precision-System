@@ -8,6 +8,7 @@ import com.backend.entity.CropCycle;
 import com.backend.entity.Farm;
 import com.backend.entity.Plot;
 import com.backend.entity.SeasonBudget;
+import com.backend.entity.User;
 import com.backend.repository.BudgetAllocationRepository;
 import com.backend.repository.CropActivityRepository;
 import com.backend.repository.CropCycleRepository;
@@ -45,6 +46,7 @@ class SeasonBudgetServiceTest {
     private CropCycle cropCycle;
     private SeasonBudget budget;
     private BudgetAllocation allocation;
+    private User user;
 
     @BeforeEach
     void setUp() {
@@ -74,6 +76,11 @@ class SeasonBudgetServiceTest {
         cropCycle = mock(CropCycle.class);
         budget = mock(SeasonBudget.class);
         allocation = mock(BudgetAllocation.class);
+        user = mock(User.class);
+
+        // Mock logged-in farmer
+        when(user.getId()).thenReturn(1L);
+        when(user.getRole()).thenReturn("FARMER");
 
         when(farm.getId()).thenReturn(1L);
         when(plot.getFarm()).thenReturn(farm);
@@ -82,7 +89,8 @@ class SeasonBudgetServiceTest {
 
         when(budget.getId()).thenReturn(1L);
         when(budget.getCropCycle()).thenReturn(cropCycle);
-        when(budget.getTotalBudget()).thenReturn(new BigDecimal("10000"));
+        when(budget.getTotalBudget())
+                .thenReturn(new BigDecimal("10000"));
 
         when(farmRepository.findByIdAndOwnerId(1L, 1L))
                 .thenReturn(Optional.of(farm));
@@ -108,7 +116,7 @@ class SeasonBudgetServiceTest {
                 .thenReturn(new BigDecimal("8999"));
 
         SeasonBudgetResponse response =
-                seasonBudgetService.getBudget(1L, 1L, 1L);
+                seasonBudgetService.getBudget(1L, 1L, user);
 
         assertFalse(response.getAlert());
 
@@ -116,6 +124,7 @@ class SeasonBudgetServiceTest {
                 response.getAllocations().get(0);
 
         assertFalse(category.getAlert());
+
         assertEquals(
                 new BigDecimal("89.99"),
                 category.getUtilizationPercentage()
@@ -130,7 +139,7 @@ class SeasonBudgetServiceTest {
                 .thenReturn(new BigDecimal("9000"));
 
         SeasonBudgetResponse response =
-                seasonBudgetService.getBudget(1L, 1L, 1L);
+                seasonBudgetService.getBudget(1L, 1L, user);
 
         assertTrue(response.getAlert());
 
@@ -138,56 +147,58 @@ class SeasonBudgetServiceTest {
                 response.getAllocations().get(0);
 
         assertTrue(category.getAlert());
+
         assertEquals(
                 new BigDecimal("90.00"),
                 category.getUtilizationPercentage()
         );
     }
 
-@Test
-void categoryAlertShouldBeTrueAt95Percent() {
+    @Test
+    void categoryAlertShouldBeTrueAt95Percent() {
 
-    when(labourAttendanceRepository
-            .sumDailyWageByCropCycleIdAndStatus(1L, "PRESENT"))
-            .thenReturn(new BigDecimal("9500"));
+        when(labourAttendanceRepository
+                .sumDailyWageByCropCycleIdAndStatus(1L, "PRESENT"))
+                .thenReturn(new BigDecimal("9500"));
 
-    SeasonBudgetResponse response =
-            seasonBudgetService.getBudget(1L, 1L, 1L);
+        SeasonBudgetResponse response =
+                seasonBudgetService.getBudget(1L, 1L, user);
 
-    assertTrue(response.getAllocations().get(0).getAlert());
-    assertEquals(
-            new BigDecimal("95.00"),
-            response.getAllocations().get(0).getUtilizationPercentage()
-    );
-}
+        assertTrue(response.getAllocations().get(0).getAlert());
 
+        assertEquals(
+                new BigDecimal("95.00"),
+                response.getAllocations().get(0)
+                        .getUtilizationPercentage()
+        );
+    }
 
-@Test
-void categoryAlertCanBeTrueWhileOverallAlertIsFalse() {
+    @Test
+    void categoryAlertCanBeTrueWhileOverallAlertIsFalse() {
 
-    // Overall season budget = ₹20,000
-    when(budget.getTotalBudget())
-            .thenReturn(new BigDecimal("20000"));
+        // Overall season budget = ₹20,000
+        when(budget.getTotalBudget())
+                .thenReturn(new BigDecimal("20000"));
 
-    // Labour allocation = ₹10,000
-    // Actual labour expense = ₹9,000
-    when(labourAttendanceRepository
-            .sumDailyWageByCropCycleIdAndStatus(1L, "PRESENT"))
-            .thenReturn(new BigDecimal("9000"));
+        // Labour allocation = ₹10,000
+        // Actual labour expense = ₹9,000
+        when(labourAttendanceRepository
+                .sumDailyWageByCropCycleIdAndStatus(1L, "PRESENT"))
+                .thenReturn(new BigDecimal("9000"));
 
-    SeasonBudgetResponse response =
-            seasonBudgetService.getBudget(1L, 1L, 1L);
+        SeasonBudgetResponse response =
+                seasonBudgetService.getBudget(1L, 1L, user);
 
-    // Category utilization = 90%
-    assertTrue(response.getAllocations().get(0).getAlert());
+        // Category utilization = 90%
+        assertTrue(response.getAllocations().get(0).getAlert());
 
-    assertEquals(
-            new BigDecimal("90.00"),
-            response.getAllocations().get(0).getUtilizationPercentage()
-    );
+        assertEquals(
+                new BigDecimal("90.00"),
+                response.getAllocations().get(0)
+                        .getUtilizationPercentage()
+        );
 
-    // Overall utilization = 45%
-    assertFalse(response.getAlert());
-}
-
+        // Overall utilization = 45%
+        assertFalse(response.getAlert());
+    }
 }

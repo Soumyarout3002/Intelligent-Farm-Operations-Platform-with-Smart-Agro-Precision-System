@@ -7,13 +7,17 @@ import com.backend.dto.budget.SeasonBudgetRequest;
 import com.backend.dto.budget.SeasonBudgetResponse;
 import com.backend.entity.User;
 import com.backend.service.SeasonBudgetService;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+
 import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/farms/{farmId}")
@@ -32,7 +36,7 @@ public class SeasonBudgetController {
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(seasonBudgetService.createBudget(
-                        farmId, request, user.getId()));
+                        farmId, request, user));
     }
 
     @PostMapping("/budgets/{budgetId}/allocations")
@@ -46,7 +50,18 @@ public class SeasonBudgetController {
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(seasonBudgetService.addAllocation(
-                        farmId, budgetId, request, user.getId()));
+                        farmId, budgetId, request, user));
+    }
+
+    @GetMapping("/budgets")
+    public ResponseEntity<List<SeasonBudgetResponse>> getBudgetsByFarm(
+            @PathVariable Long farmId,
+            HttpServletRequest httpRequest) {
+
+        User user = getAuthenticatedUser(httpRequest);
+
+        return ResponseEntity.ok(
+                seasonBudgetService.getBudgetsByFarm(farmId, user));
     }
 
     @GetMapping("/budgets/{budgetId}")
@@ -59,7 +74,7 @@ public class SeasonBudgetController {
 
         return ResponseEntity.ok(
                 seasonBudgetService.getBudget(
-                        farmId, budgetId, user.getId()));
+                        farmId, budgetId, user));
     }
 
     @GetMapping("/crop-cycles/{cropCycleId}/budget")
@@ -72,18 +87,17 @@ public class SeasonBudgetController {
 
         return ResponseEntity.ok(
                 seasonBudgetService.getBudgetByCropCycle(
-                        farmId, cropCycleId, user.getId()));
+                        farmId, cropCycleId, user));
     }
 
     private User getAuthenticatedUser(HttpServletRequest request) {
 
-        Object value = request.getAttribute("authenticatedUser");
+        User user = (User) request.getAttribute("authenticatedUser");
 
-        if (!(value instanceof User user)) {
-            throw new ResponseStatusException(
+        if (user == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
-                    "Authentication is required"
-            );
+                    "User not authenticated");
         }
 
         return user;

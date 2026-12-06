@@ -7,7 +7,6 @@ import com.backend.service.GisMappingService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
@@ -22,18 +21,13 @@ public class GisMappingController {
 
     private final GisMappingService gisMappingService;
 
-    private Long getOwnerId(HttpServletRequest request) {
-
-        Object authenticatedUser =
-                request.getAttribute("authenticatedUser");
-
-        if (!(authenticatedUser instanceof User user)) {
+    private User getAuthenticatedUser(HttpServletRequest request) {
+        Object value = request.getAttribute("authenticatedUser");
+        if (!(value instanceof User user)) {
             throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Authentication required");
+                    HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-
-        return user.getId();
+        return user;
     }
 
     @PostMapping
@@ -42,13 +36,10 @@ public class GisMappingController {
             @PathVariable Long plotId,
             @Valid @RequestBody PlotBoundaryRequest request,
             HttpServletRequest httpRequest) {
-
+        User user = getAuthenticatedUser(httpRequest);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(gisMappingService.saveBoundary(
-                        farmId,
-                        plotId,
-                        getOwnerId(httpRequest),
-                        request));
+                        farmId, plotId, user.getId(), user.getRole(), request));
     }
 
     @GetMapping
@@ -56,12 +47,9 @@ public class GisMappingController {
             @PathVariable Long farmId,
             @PathVariable Long plotId,
             HttpServletRequest httpRequest) {
-
-        return ResponseEntity.ok(
-                gisMappingService.getBoundary(
-                        farmId,
-                        plotId,
-                        getOwnerId(httpRequest)));
+        User user = getAuthenticatedUser(httpRequest);
+        return ResponseEntity.ok(gisMappingService.getBoundary(
+                farmId, plotId, user.getId(), user.getRole()));
     }
 
     @PutMapping
@@ -70,13 +58,9 @@ public class GisMappingController {
             @PathVariable Long plotId,
             @Valid @RequestBody PlotBoundaryRequest request,
             HttpServletRequest httpRequest) {
-
-        return ResponseEntity.ok(
-                gisMappingService.updateBoundary(
-                        farmId,
-                        plotId,
-                        getOwnerId(httpRequest),
-                        request));
+        User user = getAuthenticatedUser(httpRequest);
+        return ResponseEntity.ok(gisMappingService.updateBoundary(
+                farmId, plotId, user.getId(), user.getRole(), request));
     }
 
     @DeleteMapping
@@ -84,12 +68,9 @@ public class GisMappingController {
             @PathVariable Long farmId,
             @PathVariable Long plotId,
             HttpServletRequest httpRequest) {
-
+        User user = getAuthenticatedUser(httpRequest);
         gisMappingService.deleteBoundary(
-                farmId,
-                plotId,
-                getOwnerId(httpRequest));
-
+                farmId, plotId, user.getId(), user.getRole());
         return ResponseEntity.noContent().build();
     }
 }
