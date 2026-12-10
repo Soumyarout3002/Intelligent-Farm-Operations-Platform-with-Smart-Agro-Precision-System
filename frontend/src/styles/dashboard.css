@@ -163,3 +163,29 @@ ul.plain { list-style: none; margin: 0; padding: 0; } ul.plain li { display: fle
   z-index: 5;
   background: #1f5a3a;
 }
+
+/* Fix sidebar background not reaching the bottom */
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+.shell {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-items: stretch;
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex-shrink: 0;
+  align-self: flex-start;
+}
