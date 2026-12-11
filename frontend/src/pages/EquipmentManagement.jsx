@@ -1,5 +1,10 @@
 
+<<<<<<< HEAD
 import { useEffect, useMemo, useState } from 'react';
+=======
+import { useFarm } from '../context/FarmContext';
+import { useMemo, useState } from 'react';
+>>>>>>> origin/main
 import {
   Tractor, Plus, Search, Wrench, CalendarDays, Trash2, X,
   Pencil, Eye, MapPin, Gauge, CheckCircle2, Clock3,
@@ -102,6 +107,7 @@ function StatusBadge({ status }) {
 export default function EquipmentManagement() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { selectedFarm } = useFarm();
 
   const role = String(user?.role || '').toLowerCase();
 
@@ -140,6 +146,7 @@ const isFieldWorker = role === 'field_worker';
     setEquipment(Array.isArray(rows) ? rows : []);
   }
 
+<<<<<<< HEAD
   useEffect(() => {
     let active = true;
 
@@ -177,6 +184,13 @@ const isFieldWorker = role === 'field_worker';
       } finally {
         if (active) setLoading(false);
       }
+=======
+  // Field Workers only see equipment belonging
+  // to their assigned farm.
+  const roleVisibleEquipment = useMemo(() => {
+    if (!isFieldWorker) {
+      return equipment;
+>>>>>>> origin/main
     }
 
     initialize();
@@ -207,6 +221,15 @@ const isFieldWorker = role === 'field_worker';
       setLoading(false);
     }
   }
+
+  // Only equipment of the farm selected in the header is shown.
+  const visibleEquipment = useMemo(() => {
+    if (!selectedFarm) return [];
+    const name = selectedFarm.name.trim().toLowerCase();
+    return roleVisibleEquipment.filter(
+      (item) => (item.farm || '').trim().toLowerCase() === name
+    );
+  }, [roleVisibleEquipment, selectedFarm]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -269,12 +292,16 @@ const isFieldWorker = role === 'field_worker';
     }
 
     setEditingId(null);
+<<<<<<< HEAD
     setForm({
       ...emptyForm,
       farmId
     });
     setError('');
     setSuccess('');
+=======
+    setForm({ ...emptyForm, farm: selectedFarm?.name || '' });
+>>>>>>> origin/main
     setShowForm(true);
   }
 
@@ -876,8 +903,29 @@ const isFieldWorker = role === 'field_worker';
                 </select>
               </div>
 
+<<<<<<< HEAD
               <div className="equipment-full-field">
                 <label>Farm</label>
+=======
+              <div>
+                <label>Farm Name</label>
+                <input
+                  required
+                  value={form.farm}
+                  onChange={(event) =>
+                    updateForm(
+                      'farm',
+                      event.target.value
+                    )
+                  }
+                  placeholder="Enter farm name"
+                  readOnly={editingId === null}
+                />
+              </div>
+
+              <div>
+                <label>Status</label>
+>>>>>>> origin/main
                 <select
                   required
                   value={form.farmId}

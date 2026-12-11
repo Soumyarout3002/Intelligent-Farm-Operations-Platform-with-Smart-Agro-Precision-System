@@ -1,28 +1,50 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Sprout, Users, ClipboardList, Tractor, Wallet, CalendarDays,
-  Search, Plus, Trash2, Droplets, Wrench,
+  Sprout,
+  Users,
+  ClipboardList,
+  Tractor,
+  Wallet,
+  CalendarDays,
+  Search,
+  Plus,
+  Trash2,
+  Droplets,
+  Wrench,
 } from "lucide-react";
 
 import "../styles/resourcePlanning.css";
+
 import { listFarms } from "../services/farmService";
 import {
-  getFarmWorkers, getAvailableFarmWorkers,
-  assignFarmWorker, removeFarmWorker,
+  getFarmWorkers,
+  getAvailableFarmWorkers,
+  assignFarmWorker,
+  removeFarmWorker,
 } from "../services/farmWorkerService";
 import {
-  getFarmTasks, createFarmTask, updateFarmTaskStatus,
+  getFarmTasks,
+  createFarmTask,
+  updateFarmTaskStatus,
 } from "../services/farmTaskService";
 import {
-  getFarmBudgets, createFarmBudget, addBudgetAllocation,
+  getFarmBudgets,
+  createFarmBudget,
+  addBudgetAllocation,
 } from "../services/seasonBudgetService";
 import { getFarmPlots } from "../services/plotService";
 import { getPlotCropCycles } from "../services/cropCycleService";
 
 const BUDGET_CATEGORIES = [
-  "SEEDS", "FERTILIZERS", "PESTICIDES", "LABOUR",
-  "MACHINERY", "CROP_ACTIVITY", "IRRIGATION", "OTHER",
+  "SEEDS",
+  "FERTILIZERS",
+  "PESTICIDES",
+  "LABOUR",
+  "MACHINERY",
+  "CROP_ACTIVITY",
+  "IRRIGATION",
+  "OTHER",
 ];
 
 function asArray(value) {
@@ -37,10 +59,10 @@ function formatDate(value) {
   if (!value) return "Not set";
 
   const date = new Date(
-    `${value}`.length === 10 ? `${value}T00:00:00` : value
+    String(value).length === 10 ? `${value}T00:00:00` : value
   );
 
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return String(value);
 
   return date.toLocaleDateString("en-IN", {
     day: "numeric",
@@ -131,6 +153,7 @@ export default function FarmResourcePlanning() {
   const [budgetCropCycleId, setBudgetCropCycleId] = useState("");
   const [budgetAmount, setBudgetAmount] = useState("");
   const [budgetNotes, setBudgetNotes] = useState("");
+
   const [allocationRows, setAllocationRows] = useState([
     { category: "SEEDS", allocatedAmount: "", notes: "" },
   ]);
@@ -139,7 +162,7 @@ export default function FarmResourcePlanning() {
     (farm) => String(farm.id) === String(selectedFarmId)
   );
 
-  // Load farms
+  // Load farms from backend
   useEffect(() => {
     let active = true;
 
@@ -176,7 +199,7 @@ export default function FarmResourcePlanning() {
     };
   }, []);
 
-  // Load workers and tasks
+  // Load workers and tasks for selected farm
   async function loadSelectedFarmData(farmId) {
     if (!farmId) {
       setWorkers([]);
@@ -189,70 +212,72 @@ export default function FarmResourcePlanning() {
     setWorkerMessage("");
     setTaskMessage("");
 
-    const results = await Promise.allSettled([
-      getFarmWorkers(farmId),
-      getAvailableFarmWorkers(farmId),
-      getFarmTasks(farmId),
-    ]);
+    try {
+      const results = await Promise.allSettled([
+        getFarmWorkers(farmId),
+        getAvailableFarmWorkers(farmId),
+        getFarmTasks(farmId),
+      ]);
 
-    const [workerResult, availableResult, taskResult] = results;
+      const [workerResult, availableResult, taskResult] = results;
 
-    if (workerResult.status === "fulfilled") {
-      setWorkers(
-        asArray(workerResult.value).map((item) => ({
-          id: item.id,
-          workerId: item.workerId,
-          name: item.workerName || "Unnamed worker",
-          role: item.assignmentRole || "Field Worker",
-          farm: item.farmName || selectedFarm?.name || "Selected farm",
-          status: item.status || "ACTIVE",
-          attendance: "Not tracked",
-          avatar: "👩🏽‍🌾",
-          notes: item.notes || "",
-        }))
-      );
-    } else {
-      setWorkers([]);
-      setWorkerMessage(
-        workerResult.reason?.message || "Unable to load assigned workers."
-      );
+      if (workerResult.status === "fulfilled") {
+        setWorkers(
+          asArray(workerResult.value).map((item) => ({
+            id: item.id,
+            workerId: item.workerId,
+            name: item.workerName || "Unnamed worker",
+            role: item.assignmentRole || "Field Worker",
+            farm: item.farmName || selectedFarm?.name || "Selected farm",
+            status: item.status || "ACTIVE",
+            attendance: "Not tracked",
+            avatar: "👩🏽‍🌾",
+            notes: item.notes || "",
+          }))
+        );
+      } else {
+        setWorkers([]);
+        setWorkerMessage(
+          workerResult.reason?.message || "Unable to load assigned workers."
+        );
+      }
+
+      if (availableResult.status === "fulfilled") {
+        setAvailableWorkers(asArray(availableResult.value));
+      } else {
+        setAvailableWorkers([]);
+      }
+
+      if (taskResult.status === "fulfilled") {
+        setTasks(
+          asArray(taskResult.value).map((item) => ({
+            id: item.id,
+            title: item.title,
+            name: item.title,
+            description: item.description || "",
+            farm: selectedFarm?.name || "Selected farm",
+            assignmentId: item.assignmentId,
+            workerName: item.workerName || "Not assigned",
+            status: taskStatusLabel(item.status),
+            rawStatus: item.status,
+            due: formatDate(item.dueDate),
+            dueDate: item.dueDate || "",
+            priority: item.priority || "MEDIUM",
+            icon: taskIcon(item.title),
+          }))
+        );
+      } else {
+        setTasks([]);
+        setTaskMessage(
+          taskResult.reason?.message || "Unable to load farm tasks."
+        );
+      }
+    } finally {
+      setLoadingFarmData(false);
     }
-
-    if (availableResult.status === "fulfilled") {
-      setAvailableWorkers(asArray(availableResult.value));
-    } else {
-      setAvailableWorkers([]);
-    }
-
-    if (taskResult.status === "fulfilled") {
-      setTasks(
-        asArray(taskResult.value).map((item) => ({
-          id: item.id,
-          title: item.title,
-          name: item.title,
-          description: item.description || "",
-          farm: selectedFarm?.name || "Selected farm",
-          assignmentId: item.assignmentId,
-          workerName: item.workerName || "Not assigned",
-          status: taskStatusLabel(item.status),
-          rawStatus: item.status,
-          due: formatDate(item.dueDate),
-          dueDate: item.dueDate || "",
-          priority: item.priority || "MEDIUM",
-          icon: taskIcon(item.title),
-        }))
-      );
-    } else {
-      setTasks([]);
-      setTaskMessage(
-        taskResult.reason?.message || "Unable to load farm tasks."
-      );
-    }
-
-    setLoadingFarmData(false);
   }
 
-  // Load budget
+  // Load season budgets
   async function loadFarmBudget(farmId) {
     if (!farmId) {
       setBudgets([]);
@@ -275,7 +300,7 @@ export default function FarmResourcePlanning() {
     }
   }
 
-  // Load plots and crop cycles
+  // Load plots and their crop cycles
   async function loadFarmCropCycles(farmId) {
     if (!farmId) {
       setCropCycles([]);
@@ -339,6 +364,7 @@ export default function FarmResourcePlanning() {
     }
   }
 
+  // Reload data whenever selected farm changes
   useEffect(() => {
     if (!selectedFarmId) {
       setWorkers([]);
@@ -407,7 +433,6 @@ export default function FarmResourcePlanning() {
     0
   );
 
-  // Allocation form helpers
   function updateAllocationRow(index, field, value) {
     setAllocationRows((current) =>
       current.map((row, rowIndex) =>
@@ -438,7 +463,7 @@ export default function FarmResourcePlanning() {
     ]);
   }
 
-  // Create budget and category allocations
+  // Create season budget and category allocations
   async function handleCreateBudget(event) {
     event.preventDefault();
     setBudgetMessage("");
@@ -540,7 +565,7 @@ export default function FarmResourcePlanning() {
     }
   }
 
-  // Add worker
+  // Assign an existing field worker
   async function addWorker(event) {
     event.preventDefault();
 
@@ -573,7 +598,7 @@ export default function FarmResourcePlanning() {
     }
   }
 
-  // Remove worker
+  // Remove worker assignment
   async function deleteWorker(assignmentId) {
     if (!selectedFarmId) return;
 
@@ -595,7 +620,7 @@ export default function FarmResourcePlanning() {
     }
   }
 
-  // Create task
+  // Create farm task
   async function addTask(event) {
     event.preventDefault();
 
@@ -673,6 +698,7 @@ export default function FarmResourcePlanning() {
         </div>
       </header>
 
+      {/* Farm selection */}
       <div
         style={{
           display: "flex",
@@ -1133,6 +1159,7 @@ export default function FarmResourcePlanning() {
 
               <label style={{ display: "grid", gap: 6 }}>
                 <span>Crop cycle</span>
+
                 <select
                   value={budgetCropCycleId}
                   onChange={(event) =>
@@ -1164,6 +1191,7 @@ export default function FarmResourcePlanning() {
 
               <label style={{ display: "grid", gap: 6 }}>
                 <span>Total season budget (₹)</span>
+
                 <input
                   type="number"
                   min="0.01"
@@ -1177,6 +1205,7 @@ export default function FarmResourcePlanning() {
 
               <label style={{ display: "grid", gap: 6 }}>
                 <span>Budget notes (optional)</span>
+
                 <textarea
                   value={budgetNotes}
                   onChange={(event) => setBudgetNotes(event.target.value)}
@@ -1196,6 +1225,7 @@ export default function FarmResourcePlanning() {
                 }}
               >
                 <strong>Category allocations</strong>
+
                 <button type="button" onClick={addAllocationRow}>
                   <Plus size={15} /> Add Category
                 </button>
@@ -1215,7 +1245,11 @@ export default function FarmResourcePlanning() {
                   <select
                     value={row.category}
                     onChange={(event) =>
-                      updateAllocationRow(index, "category", event.target.value)
+                      updateAllocationRow(
+                        index,
+                        "category",
+                        event.target.value
+                      )
                     }
                     aria-label={`Allocation category ${index + 1}`}
                   >
@@ -1360,6 +1394,7 @@ export default function FarmResourcePlanning() {
                     }}
                   >
                     <strong>{budget.cropName || "Crop cycle budget"}</strong>
+
                     <span style={{ display: "block", fontSize: 13 }}>
                       {budget.season || "Season not specified"} · Total ₹
                       {formatCurrency(budget.totalBudget)} · Allocated ₹
@@ -1438,6 +1473,7 @@ export default function FarmResourcePlanning() {
 
         <label className="worker-search">
           <Search size={17} />
+
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -1463,13 +1499,16 @@ export default function FarmResourcePlanning() {
                   <td>
                     <strong>{worker.name}</strong>
                   </td>
+
                   <td>{worker.role}</td>
                   <td>{worker.farm}</td>
+
                   <td>
                     <span className="attendance-badge">
                       {worker.status}
                     </span>
                   </td>
+
                   <td>
                     <div className="worker-row-actions">
                       <button

@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from 'react';
 
 import {
@@ -154,6 +155,8 @@ function parseBoundary(value) {
 
   if (!Array.isArray(data)) return [];
 
+  // GeoJSON format: [longitude, latitude]
+  // Leaflet format: [latitude, longitude]
   if (
     data.length > 0 &&
     Array.isArray(data[0]) &&
@@ -161,6 +164,7 @@ function parseBoundary(value) {
   ) {
     let pairs = data;
 
+    // Handle an extra polygon nesting level.
     if (Array.isArray(pairs[0]) && Array.isArray(pairs[0][0])) {
       pairs = pairs[0];
     }
@@ -174,6 +178,7 @@ function parseBoundary(value) {
       )
       .map(([lng, lat]) => ({ lat, lng }));
 
+    // Remove duplicate closing point, if present.
     if (points.length > 1) {
       const first = points[0];
       const last = points[points.length - 1];
@@ -186,6 +191,7 @@ function parseBoundary(value) {
     return points;
   }
 
+  // Also accept an array of {lat, lng} objects.
   return data
     .filter(
       (point) =>
@@ -236,8 +242,10 @@ function MapFitBounds({ points }) {
 
 export default function GISFarmMapping() {
   const [farms, setFarms] = useState([]);
+
   const [selectedFarmId, setSelectedFarmId] = useState('');
   const [selectedPlotId, setSelectedPlotId] = useState('');
+
   const [points, setPoints] = useState([]);
 
   const [latitude, setLatitude] = useState('');
@@ -265,11 +273,20 @@ export default function GISFarmMapping() {
     [selectedFarm]
   );
 
+  const selectedPlot = useMemo(
+    () =>
+      plots.find(
+        (plot) => String(getPlotId(plot)) === String(selectedPlotId)
+      ) ?? null,
+    [plots, selectedPlotId]
+  );
+
   const totalFarmArea =
     selectedFarm?.farmArea ?? selectedFarm?.area ?? 0;
 
   const totalPlots = plots.length;
 
+  // Load farms from backend.
   useEffect(() => {
     let active = true;
 
@@ -315,6 +332,7 @@ export default function GISFarmMapping() {
     };
   }, []);
 
+  // Load selected plot boundary from backend.
   useEffect(() => {
     let active = true;
 
@@ -349,11 +367,16 @@ export default function GISFarmMapping() {
       } catch (err) {
         if (!active) return;
 
+        // A plot without a saved boundary can return 404.
+        // Other errors should be visible to the user.
         if (err.status === 404) {
           setPoints([]);
           setHasSavedBoundary(false);
           return;
         }
+
+        setPoints([]);
+        setHasSavedBoundary(false);
 
         setError(
           err.message || 'Unable to load the saved plot boundary.'
@@ -402,6 +425,10 @@ export default function GISFarmMapping() {
     setError('');
   }
 
+  function handleMapClick(point) {
+    addPoint(point);
+  }
+
   function addManualCoordinate() {
     setError('');
     setSuccess('');
@@ -445,6 +472,7 @@ export default function GISFarmMapping() {
     setPoints([]);
     setSuccess('');
     setError('');
+    setHasSavedBoundary(false);
   }
 
   async function saveBoundary() {
@@ -461,6 +489,7 @@ export default function GISFarmMapping() {
       return;
     }
 
+    // Backend expects GeoJSON coordinate order: [longitude, latitude].
     const coordinates = points.map((point) => [
       point.lng,
       point.lat,
@@ -698,7 +727,7 @@ export default function GISFarmMapping() {
 
             <MapClickHandler
               enabled={mapClickEnabled}
-              onMapClick={addPoint}
+              onMapClick={handleMapClick}
             />
 
             <MapFitBounds points={points} />

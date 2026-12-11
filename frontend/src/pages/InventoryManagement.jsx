@@ -29,14 +29,30 @@ const CATEGORY_IMAGES = {
   Other: "/inventory/farm_supplies.jpg",
 };
 
+function asArray(value) {
+  if (Array.isArray(value)) return value;
+  if (Array.isArray(value?.data)) return value.data;
+  if (Array.isArray(value?.content)) return value.content;
+  if (Array.isArray(value?.items)) return value.items;
+  return [];
+}
+
 function getStockStatus(item) {
-  if (Number(item.quantity) <= Number(item.minimum)) return "Low Stock";
-  if (Number(item.quantity) <= Number(item.minimum) * 1.5) return "Running Low";
+  const quantity = Number(item.quantity || 0);
+  const minimum = Number(item.minimum || 0);
+
+  if (quantity <= minimum) return "Low Stock";
+  if (quantity <= minimum * 1.5) return "Running Low";
+
   return "In Stock";
 }
 
 function InventoryImage({ src, alt, className = "" }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (failed) {
     return (
@@ -65,9 +81,13 @@ export default function InventoryManagement() {
   const [farms, setFarms] = useState([]);
   const [farmId, setFarmId] = useState("");
 
+  const [loadingFarms, setLoadingFarms] = useState(true);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All Categories");
@@ -79,46 +99,64 @@ export default function InventoryManagement() {
 
   const panelRef = useRef(null);
 
-  // Load farms
+  // Load farms from backend
   useEffect(() => {
+    let cancelled = false;
+
     async function loadFarms() {
       try {
+        setLoadingFarms(true);
         setError("");
 
-        const data = await listFarms();
+        const response = await listFarms();
+        const farmList = asArray(response);
 
-        setFarms(data);
+        if (cancelled) return;
 
-        // Automatically select only when one farm exists
-        if (data.length === 1) {
-          setFarmId(String(data[0].id));
+        setFarms(farmList);
+
+        // Automatically select only when exactly one farm exists.
+        if (farmList.length === 1) {
+          setFarmId(String(farmList[0].id));
         }
       } catch (err) {
-        setError(err.message || "Unable to load farms.");
+        if (!cancelled) {
+          setError(err.message || "Unable to load farms.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingFarms(false);
+        }
       }
     }
 
     loadFarms();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Load inventory for selected farm
+  // Load inventory whenever selected farm changes
   useEffect(() => {
-    if (!farmId) {
-      setItems([]);
-      return;
-    }
-
     let cancelled = false;
 
     async function loadInventory() {
+      if (!farmId) {
+        setItems([]);
+        setLoading(false);
+        return;
+      }
+
       try {
         setLoading(true);
         setError("");
+        setMessage("");
 
-        const data = await getInventoryItems(farmId);
+        const response = await getInventoryItems(farmId);
 
         if (!cancelled) {
-          setItems(Array.isArray(data) ? data : []);
+          setItems(asArray(response));
         }
       } catch (err) {
         if (!cancelled) {
@@ -139,24 +177,39 @@ export default function InventoryManagement() {
     };
   }, [farmId]);
 
+  // Refresh inventory after create, update, or delete
+  async function refreshInventory() {
+    if (!farmId) {
+      setItems([]);
+      return;
+    }
+
+    const response = await getInventoryItems(farmId);
+    setItems(asArray(response));
+  }
+
   const lowStockCount = items.filter(
-    (i) => Number(i.quantity) <= Number(i.minimum)
+    (item) => Number(item.quantity || 0) <= Number(item.minimum || 0)
   ).length;
 
   const totalUnits = items.reduce(
-    (sum, i) => sum + Number(i.quantity || 0),
+    (sum, item) => sum + Number(item.quantity || 0),
     0
   );
 
-  const categoryCount = new Set(items.map((i) => i.category)).size;
+  const categoryCount = new Set(
+    items.map((item) => item.category)
+  ).size;
 
   const filteredItems = useMemo(() => {
-    const text = search.toLowerCase();
+    const text = search.trim().toLowerCase();
 
     return items.filter((item) => {
+      const name = String(item.name || "").toLowerCase();
+      const category = String(item.category || "").toLowerCase();
+
       const matchesSearch =
-        item.name.toLowerCase().includes(text) ||
-        item.category.toLowerCase().includes(text);
+        name.includes(text) || category.includes(text);
 
       const matchesCategory =
         categoryFilter === "All Categories" ||
@@ -173,6 +226,7 @@ export default function InventoryManagement() {
   function openAddModal() {
     setEditingItem(null);
     setForm(EMPTY_FORM);
+    setError("");
     setModalOpen(true);
   }
 
@@ -180,17 +234,20 @@ export default function InventoryManagement() {
     setEditingItem(item);
 
     setForm({
-      name: item.name,
-      category: item.category,
-      quantity: String(item.quantity),
-      unit: item.unit,
-      minimum: String(item.minimum),
+      name: item.name || "",
+      category: item.category || "Other",
+      quantity: String(item.quantity ?? ""),
+      unit: item.unit || "units",
+      minimum: String(item.minimum ?? ""),
     });
 
+    setError("");
     setModalOpen(true);
   }
 
   function closeModal() {
+    if (saving) return;
+
     setModalOpen(false);
     setEditingItem(null);
     setForm(EMPTY_FORM);
@@ -198,7 +255,11 @@ export default function InventoryManagement() {
 
   function handleFormChange(event) {
     const { name, value } = event.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
   }
 
   // Add or update inventory through backend
@@ -231,7 +292,7 @@ export default function InventoryManagement() {
       return;
     }
 
-    // Quantity cannot be changed through the normal edit endpoint
+    // Existing backend edit operation does not change quantity.
     if (editingItem) {
       itemData.quantity = Number(editingItem.quantity);
     }
@@ -239,17 +300,21 @@ export default function InventoryManagement() {
     try {
       setSaving(true);
       setError("");
+      setMessage("");
 
       if (editingItem) {
         await updateInventoryItem(farmId, editingItem.id, itemData);
+        setMessage("Inventory item updated successfully.");
       } else {
         await addInventoryItem(farmId, itemData);
+        setMessage("Inventory item added successfully.");
       }
 
-      const updatedItems = await getInventoryItems(farmId);
-      setItems(Array.isArray(updatedItems) ? updatedItems : []);
+      await refreshInventory();
 
-      closeModal();
+      setModalOpen(false);
+      setEditingItem(null);
+      setForm(EMPTY_FORM);
     } catch (err) {
       setError(err.message || "Unable to save inventory item.");
     } finally {
@@ -261,24 +326,33 @@ export default function InventoryManagement() {
   async function deleteItem(id) {
     const item = items.find((entry) => entry.id === id);
 
-    if (!item || !farmId) return;
+    if (!item || !farmId || deletingId !== null) return;
 
-    if (window.confirm(`Delete "${item.name}" from inventory?`)) {
-      try {
-        setError("");
+    const confirmed = window.confirm(
+      `Delete "${item.name}" from inventory?`
+    );
 
-        await deleteInventoryItem(farmId, id);
+    if (!confirmed) return;
 
-        const updatedItems = await getInventoryItems(farmId);
-        setItems(Array.isArray(updatedItems) ? updatedItems : []);
-      } catch (err) {
-        setError(err.message || "Unable to delete inventory item.");
-      }
+    try {
+      setDeletingId(id);
+      setError("");
+      setMessage("");
+
+      await deleteInventoryItem(farmId, id);
+      await refreshInventory();
+
+      setMessage("Inventory item deleted successfully.");
+    } catch (err) {
+      setError(err.message || "Unable to delete inventory item.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
   function showCategory(category) {
     setCategoryFilter(category);
+
     panelRef.current?.scrollIntoView({
       behavior: "smooth",
       block: "start",
@@ -295,7 +369,8 @@ export default function InventoryManagement() {
 
           <select
             value={farmId}
-            onChange={(e) => setFarmId(e.target.value)}
+            onChange={(event) => setFarmId(event.target.value)}
+            disabled={loadingFarms || farms.length === 0}
             style={{
               display: "block",
               width: "100%",
@@ -305,7 +380,9 @@ export default function InventoryManagement() {
               borderRadius: 8,
             }}
           >
-            <option value="">Choose a farm</option>
+            <option value="">
+              {loadingFarms ? "Loading farms..." : "Choose a farm"}
+            </option>
 
             {farms.map((farm) => (
               <option key={farm.id} value={farm.id}>
@@ -320,6 +397,13 @@ export default function InventoryManagement() {
         <div className="inventory-alert" role="alert">
           <span className="inventory-alert-icon">!</span>
           <div>{error}</div>
+        </div>
+      )}
+
+      {message && (
+        <div className="inventory-alert" role="status">
+          <span className="inventory-alert-icon">✓</span>
+          <div>{message}</div>
         </div>
       )}
 
@@ -348,7 +432,7 @@ export default function InventoryManagement() {
           <button
             className="inventory-primary-btn"
             onClick={openAddModal}
-            disabled={!farmId}
+            disabled={!farmId || loadingFarms}
           >
             <span aria-hidden="true">＋</span> Add Inventory
           </button>
@@ -466,7 +550,7 @@ export default function InventoryManagement() {
         </article>
       </section>
 
-      {/* ALERT */}
+      {/* LOW STOCK ALERT */}
       {lowStockCount > 0 && (
         <section className="inventory-alert" role="status">
           <span className="inventory-alert-icon">!</span>
@@ -510,26 +594,26 @@ export default function InventoryManagement() {
               type="search"
               placeholder="Search by item or category..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(event) => setSearch(event.target.value)}
             />
           </label>
 
           <select
             aria-label="Filter by category"
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
+            onChange={(event) => setCategoryFilter(event.target.value)}
           >
             <option>All Categories</option>
 
-            {CATEGORIES.map((c) => (
-              <option key={c}>{c}</option>
+            {CATEGORIES.map((category) => (
+              <option key={category}>{category}</option>
             ))}
           </select>
 
           <select
             aria-label="Filter by stock status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(event) => setStatusFilter(event.target.value)}
           >
             <option>All Statuses</option>
             <option>In Stock</option>
@@ -586,7 +670,9 @@ export default function InventoryManagement() {
                             (Number(item.minimum) * 2)) *
                             100
                         )
-                      : 100;
+                      : Number(item.quantity) > 0
+                        ? 100
+                        : 0;
 
                   return (
                     <tr key={item.id}>
@@ -672,8 +758,9 @@ export default function InventoryManagement() {
                           <button
                             className="inventory-action-btn delete"
                             onClick={() => deleteItem(item.id)}
+                            disabled={deletingId === item.id}
                           >
-                            Delete
+                            {deletingId === item.id ? "Deleting..." : "Delete"}
                           </button>
                         </div>
                       </td>
@@ -686,7 +773,7 @@ export default function InventoryManagement() {
         </div>
       </section>
 
-      {/* MODAL */}
+      {/* ADD / EDIT MODAL */}
       {modalOpen && (
         <div
           className="inventory-modal-backdrop"
@@ -697,7 +784,7 @@ export default function InventoryManagement() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="inventory-modal-title"
-            onMouseDown={(e) => e.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
           >
             <div className="inventory-modal-heading">
               <div>
@@ -713,9 +800,11 @@ export default function InventoryManagement() {
               </div>
 
               <button
+                type="button"
                 className="inventory-modal-close"
                 onClick={closeModal}
                 aria-label="Close"
+                disabled={saving}
               >
                 ×
               </button>
@@ -742,8 +831,8 @@ export default function InventoryManagement() {
                   value={form.category}
                   onChange={handleFormChange}
                 >
-                  {CATEGORIES.map((c) => (
-                    <option key={c}>{c}</option>
+                  {CATEGORIES.map((category) => (
+                    <option key={category}>{category}</option>
                   ))}
                 </select>
               </label>
@@ -778,6 +867,13 @@ export default function InventoryManagement() {
                 </label>
               </div>
 
+              {editingItem && (
+                <small>
+                  Quantity is unchanged during editing. Use the stock
+                  adjustment feature when its backend API is available.
+                </small>
+              )}
+
               <label>
                 Minimum stock level
 
@@ -798,6 +894,7 @@ export default function InventoryManagement() {
                   type="button"
                   className="inventory-secondary-btn"
                   onClick={closeModal}
+                  disabled={saving}
                 >
                   Cancel
                 </button>

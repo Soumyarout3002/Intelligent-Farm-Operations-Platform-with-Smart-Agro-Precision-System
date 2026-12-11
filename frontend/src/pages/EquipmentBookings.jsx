@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { CalendarDays, Plus, Check, X } from "lucide-react";
 
@@ -25,7 +26,7 @@ function getToday() {
 export default function EquipmentBookings() {
   const { user } = useAuth();
 
-  const role = user?.role?.toLowerCase();
+  const role = user?.role?.toLowerCase().replace(/-/g, "_");
   const isAdmin = role === "admin";
   const isFieldWorker = role === "field_worker";
 
@@ -43,8 +44,10 @@ export default function EquipmentBookings() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  // Load farms when the page opens
+  // Load accessible farms
   useEffect(() => {
+    let active = true;
+
     async function loadFarms() {
       try {
         setLoading(true);
@@ -53,22 +56,30 @@ export default function EquipmentBookings() {
         const rows = await listFarms();
         const farmRows = Array.isArray(rows) ? rows : [];
 
+        if (!active) return;
+
         setFarms(farmRows);
 
         if (farmRows.length > 0) {
           setFarmId(String(farmRows[0].id));
         }
       } catch (err) {
-        setError(err.message || "Could not load farms.");
+        if (active) {
+          setError(err.message || "Could not load farms.");
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     loadFarms();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Load equipment and bookings whenever the selected farm changes
+  // Load equipment and bookings for selected farm
   useEffect(() => {
     if (!farmId) {
       setEquipment([]);
@@ -105,9 +116,7 @@ export default function EquipmentBookings() {
           setBookings([]);
         }
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     }
 
@@ -118,13 +127,12 @@ export default function EquipmentBookings() {
     };
   }, [farmId]);
 
-  // Refresh bookings after create, approve or reject
   async function refreshBookings() {
     const rows = await getEquipmentBookings(farmId);
     setBookings(Array.isArray(rows) ? rows : []);
   }
 
-  // Create a new booking
+  // Create booking
   async function handleCreateBooking(e) {
     e.preventDefault();
 
@@ -140,7 +148,7 @@ export default function EquipmentBookings() {
 
       await createEquipmentBooking(farmId, {
         equipmentId: Number(selectedEquipment),
-        bookingDate: bookingDate,
+        bookingDate,
       });
 
       await refreshBookings();
@@ -156,7 +164,7 @@ export default function EquipmentBookings() {
     }
   }
 
-  // Approve or reject a booking
+  // Approve or reject booking
   async function handleReview(bookingId, action) {
     try {
       setError("");
@@ -180,8 +188,7 @@ export default function EquipmentBookings() {
   }
 
   const availableEquipment = equipment.filter(
-    (item) =>
-      item.status?.toLowerCase() === "available"
+    (item) => item.status?.toLowerCase() === "available"
   );
 
   return (
@@ -193,8 +200,8 @@ export default function EquipmentBookings() {
             {isFieldWorker
               ? "View booking requests and their approval status for assigned farms."
               : isAdmin
-              ? "Review equipment booking requests and manage approvals."
-              : "Book farm equipment and track your booking requests."}
+                ? "Review equipment booking requests and manage approvals."
+                : "Book farm equipment and track your booking requests."}
           </p>
         </div>
 
@@ -202,22 +209,20 @@ export default function EquipmentBookings() {
       </div>
 
       {error && (
-        <div className="alert error">
+        <div className="alert error" role="alert">
           {error}
         </div>
       )}
 
       {message && (
-        <div className="alert success">
+        <div className="alert success" role="status">
           {message}
         </div>
       )}
 
       {/* Farm selection */}
       <div className="field">
-        <label htmlFor="booking-farm">
-          Select Farm
-        </label>
+        <label htmlFor="booking-farm">Select Farm</label>
 
         <select
           id="booking-farm"
@@ -249,9 +254,7 @@ export default function EquipmentBookings() {
             <select
               required
               value={selectedEquipment}
-              onChange={(e) =>
-                setSelectedEquipment(e.target.value)
-              }
+              onChange={(e) => setSelectedEquipment(e.target.value)}
             >
               <option value="">Select Available Equipment</option>
 
@@ -267,9 +270,7 @@ export default function EquipmentBookings() {
               type="date"
               min={getToday()}
               value={bookingDate}
-              onChange={(e) =>
-                setBookingDate(e.target.value)
-              }
+              onChange={(e) => setBookingDate(e.target.value)}
             />
 
             <button
@@ -283,9 +284,7 @@ export default function EquipmentBookings() {
           </div>
 
           {availableEquipment.length === 0 && !loading && (
-            <p>
-              No available equipment found for this farm.
-            </p>
+            <p>No available equipment found for this farm.</p>
           )}
         </form>
       )}
@@ -295,17 +294,11 @@ export default function EquipmentBookings() {
         <h2>Booking Records</h2>
 
         {loading ? (
-          <div className="card">
-            Loading bookings...
-          </div>
+          <div className="card">Loading bookings...</div>
         ) : !farmId ? (
-          <div className="card">
-            No farms available.
-          </div>
+          <div className="card">No farms available.</div>
         ) : bookings.length === 0 ? (
-          <div className="card">
-            No booking records found.
-          </div>
+          <div className="card">No booking records found.</div>
         ) : (
           <table className="equipment-table">
             <thead>
@@ -314,7 +307,6 @@ export default function EquipmentBookings() {
                 <th>Farmer</th>
                 <th>Booking Date</th>
                 <th>Status</th>
-
                 {isAdmin && <th>Actions</th>}
               </tr>
             </thead>
@@ -322,16 +314,20 @@ export default function EquipmentBookings() {
             <tbody>
               {bookings.map((booking) => (
                 <tr key={booking.id}>
-                  <td>{booking.equipment}</td>
-
-                  <td>{booking.farmer}</td>
-
-                  <td>{booking.date}</td>
+                  <td>
+                    {booking.equipment || booking.equipmentName || "—"}
+                  </td>
 
                   <td>
-                    <span>
-                      {booking.status}
-                    </span>
+                    {booking.farmer || booking.farmerName || "—"}
+                  </td>
+
+                  <td>
+                    {booking.date || booking.bookingDate || "—"}
+                  </td>
+
+                  <td>
+                    <span>{booking.status || "Unknown"}</span>
                   </td>
 
                   {isAdmin && (

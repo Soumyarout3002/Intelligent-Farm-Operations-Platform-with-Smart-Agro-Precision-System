@@ -3,7 +3,6 @@ import {
   LayoutDashboard,
   Users,
   Tractor,
-  UserCircle,
   Package,
   Wrench,
   CalendarDays,
@@ -16,6 +15,7 @@ import {
   Bot,
   Map,
   Sprout,
+  UserCircle,
 } from 'lucide-react';
 
 // Frontend role permissions.
@@ -24,6 +24,8 @@ export const ROLE_PERMISSIONS = {
   farmer: [
     'overview',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'inventory',
     'equipment',
@@ -34,13 +36,13 @@ export const ROLE_PERMISSIONS = {
     'analytics',
     'aiAssistant',
     'notifications',
-    'gis',
-    'cropLifecycle',
   ],
 
   field_worker: [
     'overview',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'equipment',
     'equipmentBookings',
@@ -49,8 +51,6 @@ export const ROLE_PERMISSIONS = {
     'irrigation',
     'analytics',
     'notifications',
-    'gis',
-    'cropLifecycle',
   ],
 
   admin: [
@@ -58,6 +58,8 @@ export const ROLE_PERMISSIONS = {
     'users',
     'activity-history',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'inventory',
     'equipment',
@@ -68,14 +70,11 @@ export const ROLE_PERMISSIONS = {
     'analytics',
     'aiAssistant',
     'notifications',
-    'gis',
-    'cropLifecycle',
   ],
 };
 
 // Sidebar navigation with section grouping
 export const NAV_ITEMS = [
-  // MAIN
   {
     key: 'overview',
     label: 'Overview',
@@ -93,16 +92,16 @@ export const NAV_ITEMS = [
     section: 'FARM OPERATIONS',
   },
   {
-    key: 'gis',
+    key: 'gisMapping',
     label: 'GIS Farm Mapping',
-    path: '/gis-mapping',
+    path: '/gis-farm-mapping',
     icon: Map,
     section: 'FARM OPERATIONS',
   },
   {
     key: 'cropLifecycle',
     label: 'Crop Lifecycle Tracking',
-    path: '/crop-lifecycle',
+    path: '/crop-lifecycle-tracking',
     icon: Sprout,
     section: 'FARM OPERATIONS',
   },

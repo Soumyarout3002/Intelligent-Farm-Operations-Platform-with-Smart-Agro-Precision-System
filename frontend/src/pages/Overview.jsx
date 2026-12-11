@@ -14,25 +14,19 @@ import {
   Sprout,
   CloudSun,
   Droplets,
-  Wind,
+  Wind
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
+import { useFarm } from '../context/FarmContext';
 import { listFarms } from '../services/farmService';
+import { getCurrentWeather } from '../services/weatherService';
 import { listUsers } from '../services/userService';
-import { can, cap } from '../config/permissions';
-import SunriseScene from '../components/SunriseScene';
 import { getActivityLogs } from '../services/activityLogService';
 
-// Dashboard tasks
-const TASKS = [
-  ['Inspect irrigation lines', 'Today'],
-  ['Review soil test results', 'Tomorrow'],
-  ['Update crop calendar', 'This week'],
-  ['Check storage inventory', 'This week'],
-];
+import { can, cap } from '../config/permissions';
+import SunriseScene from '../components/SunriseScene';
 
-// Animation variants
 const sectionVariants = {
   hidden: { opacity: 0, y: 20 },
   visible: {
@@ -41,9 +35,9 @@ const sectionVariants = {
     transition: {
       duration: 0.45,
       ease: 'easeOut',
-      staggerChildren: 0.1,
-    },
-  },
+      staggerChildren: 0.1
+    }
+  }
 };
 
 const cardVariants = {
@@ -53,17 +47,34 @@ const cardVariants = {
     y: 0,
     transition: {
       duration: 0.4,
-      ease: 'easeOut',
-    },
-  },
+      ease: 'easeOut'
+    }
+  }
 };
 
-// Convert area into hectares
-const toHa = (f) =>
-  f.unit === 'hectares' ? f.area : f.area * 0.4047;
+const normalizeRole = (role) =>
+  String(role || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^role_/, '')
+    .replace(/-/g, '_');
 
-// Animated chart bars
-function Bars({ items, max, cls = '', suffix = '' }) {
+const toHa = (farm) => {
+  const area = Number(farm.area) || 0;
+  const unit = String(farm.unit || '').toLowerCase();
+
+  if (unit === 'hectares' || unit === 'hectare' || unit === 'ha') {
+    return area;
+  }
+
+  if (unit === 'acres' || unit === 'acre' || unit === 'ac') {
+    return area * 0.4047;
+  }
+
+  return area;
+};
+
+function Bars({ items = [], max = 0, cls = '', suffix = '' }) {
   if (!items.length) {
     return <p className="muted">No data yet.</p>;
   }
@@ -73,8 +84,8 @@ function Bars({ items, max, cls = '', suffix = '' }) {
       {items.map(([label, value], index) => (
         <div className="bar-row" key={label}>
           <span title={label}>
-            {label.length > 14
-              ? `${label.slice(0, 13)}…`
+            {String(label).length > 14
+              ? `${String(label).slice(0, 13)}…`
               : label}
           </span>
 
@@ -83,16 +94,12 @@ function Bars({ items, max, cls = '', suffix = '' }) {
               className={`bar-fill ${cls}`}
               initial={{ width: 0 }}
               animate={{
-                width: `${
-                  max
-                    ? Math.max(4, (value / max) * 100)
-                    : 0
-                }%`,
+                width: `${max ? Math.max(4, (value / max) * 100) : 0}%`
               }}
               transition={{
                 duration: 0.9,
                 delay: index * 0.08,
-                ease: 'easeOut',
+                ease: 'easeOut'
               }}
             />
           </div>
@@ -107,7 +114,6 @@ function Bars({ items, max, cls = '', suffix = '' }) {
   );
 }
 
-// Count-up animation for dashboard statistics
 function AnimatedValue({ value, duration = 900 }) {
   const target = Number(value);
 
@@ -118,20 +124,13 @@ function AnimatedValue({ value, duration = 900 }) {
   const [displayValue, setDisplayValue] = useState(0);
 
   useEffect(() => {
-    if (!Number.isFinite(target)) {
-      setDisplayValue(value);
-      return;
-    }
+    if (!Number.isFinite(target)) return undefined;
 
     let frameId;
     const startTime = performance.now();
 
     const updateValue = (now) => {
-      const progress = Math.min(
-        (now - startTime) / duration,
-        1
-      );
-
+      const progress = Math.min((now - startTime) / duration, 1);
       const easedProgress = 1 - Math.pow(1 - progress, 3);
 
       setDisplayValue(target * easedProgress);
@@ -144,148 +143,205 @@ function AnimatedValue({ value, duration = 900 }) {
     frameId = requestAnimationFrame(updateValue);
 
     return () => cancelAnimationFrame(frameId);
-  }, [target, duration, value]);
+  }, [target, duration]);
 
   if (!Number.isFinite(target)) {
     return <strong>{value}</strong>;
   }
 
-  return (
-    <strong>{displayValue.toFixed(decimalPlaces)}</strong>
-  );
+  return <strong>{displayValue.toFixed(decimalPlaces)}</strong>;
 }
 
 export default function Overview() {
   const { user } = useAuth();
+  const { selectedFarm, status: farmStatus } = useFarm();
+
+  const selectedFarmId = selectedFarm?.id;
 
   const [farms, setFarms] = useState([]);
   const [users, setUsers] = useState([]);
-  const [done, setDone] = useState({});
+  const [farmError, setFarmError] = useState('');
+  const [usersError, setUsersError] = useState('');
+
+  const [wx, setWx] = useState({
+    state: 'idle',
+    data: null
+  });
 
   const [activities, setActivities] = useState([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState('');
 
-  const isAdmin = can(user.role, 'users');
+  const isAdmin = can(user?.role, 'users');
 
-  // Load dashboard information
   useEffect(() => {
-    listFarms()
-      .then(setFarms)
-      .catch(console.error);
+    let active = true;
 
-    if (isAdmin) {
-      listUsers()
-        .then(setUsers)
-        .catch(console.error);
+    async function loadDashboardData() {
+      try {
+        const response = await listFarms();
+
+        if (active) {
+          setFarms(Array.isArray(response) ? response : []);
+          setFarmError('');
+        }
+      } catch (error) {
+        if (active) {
+          setFarmError(error.message || 'Unable to load farms.');
+        }
+      }
+
+      if (!isAdmin) return;
+
+      try {
+        const response = await listUsers();
+
+        if (active) {
+          setUsers(Array.isArray(response) ? response : []);
+          setUsersError('');
+        }
+      } catch (error) {
+        if (active) {
+          setUsersError(error.message || 'Unable to load users.');
+        }
+      }
+
+      if (!active) return;
 
       setActivityLoading(true);
       setActivityError('');
 
-      getActivityLogs({ page: 0, size: 5 })
-        .then((data) => {
-          setActivities(data.content || []);
-        })
-        .catch((error) => {
-          setActivityError(error.message);
-        })
-        .finally(() => {
+      try {
+        const data = await getActivityLogs({ page: 0, size: 5 });
+
+        if (active) {
+          setActivities(
+            Array.isArray(data?.content) ? data.content : []
+          );
+        }
+      } catch (error) {
+        if (active) {
+          setActivityError(
+            error.message || 'Unable to load recent activities.'
+          );
+        }
+      } finally {
+        if (active) {
           setActivityLoading(false);
-        });
+        }
+      }
     }
+
+    loadDashboardData();
+
+    return () => {
+      active = false;
+    };
   }, [isAdmin]);
 
-  // Calculate farm statistics
+  useEffect(() => {
+    let ignore = false;
+
+    setWx({
+      state: selectedFarmId ? 'loading' : 'idle',
+      data: null
+    });
+
+    if (!selectedFarmId || !selectedFarm) {
+      return undefined;
+    }
+
+    getCurrentWeather(selectedFarm)
+      .then((data) => {
+        if (!ignore) {
+          setWx({ state: 'ready', data });
+        }
+      })
+      .catch(() => {
+        if (!ignore) {
+          setWx({ state: 'error', data: null });
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [selectedFarmId]);
+
   const stats = useMemo(() => {
-    const count = (key) =>
-      Object.entries(
-        farms.reduce(
-          (m, f) => ({
-            ...m,
-            [f[key]]: (m[f[key]] || 0) + 1,
-          }),
-          {}
-        )
-      ).sort((a, b) => b[1] - a[1]);
+    const count = (key) => {
+      const counts = farms.reduce((result, farm) => {
+        const value = farm[key] || 'Not specified';
+        result[value] = (result[value] || 0) + 1;
+        return result;
+      }, {});
+
+      return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    };
 
     const byArea = [...farms]
       .sort((a, b) => toHa(b) - toHa(a))
       .slice(0, 5)
-      .map((f) => [f.name, +toHa(f).toFixed(1)]);
+      .map((farm) => [
+        farm.name || 'Unnamed farm',
+        Number(toHa(farm).toFixed(1))
+      ]);
+
+    const recent = [...farms]
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt || 0).getTime() -
+          new Date(a.createdAt || 0).getTime()
+      )
+      .slice(0, 4);
+
+    const distinctCrops = new Set(
+      farms.map((farm) => farm.crop).filter(Boolean)
+    ).size;
 
     return {
       status: count('status'),
       crops: count('crop').slice(0, 5),
       soil: count('soil'),
       byArea,
-      recent: [...farms]
-        .sort((a, b) =>
-          b.createdAt.localeCompare(a.createdAt)
-        )
-        .slice(0, 4),
+      recent,
+      distinctCrops
     };
   }, [farms]);
 
-  const hectares = farms.reduce(
-    (s, f) => s + toHa(f),
-    0
-  );
+  const hectares = farms.reduce((sum, farm) => sum + toHa(farm), 0);
 
   const plots = farms.reduce(
-    (s, f) => s + f.plots,
+    (sum, farm) => sum + (Number(farm.plots) || 0),
     0
   );
 
-  // Dashboard statistics cards
   const cards = [
-    {
-      label: 'Total farms',
-      value: farms.length,
-      icon: Tractor,
-    },
+    { label: 'Total farms', value: farms.length, icon: Tractor },
     {
       label: 'Active farms',
-      value: farms.filter((f) => f.status === 'active').length,
-      icon: Sprout,
+      value: farms.filter(
+        (farm) => String(farm.status || '').toLowerCase() === 'active'
+      ).length,
+      icon: Sprout
     },
-    {
-      label: 'Total area (ha)',
-      value: hectares.toFixed(1),
-      icon: Ruler,
-    },
-    {
-      label: 'Total plots',
-      value: plots,
-      icon: Layers,
-    },
-    {
-      label: 'Distinct crops',
-      value: new Set(farms.map((f) => f.crop)).size,
-      icon: Wheat,
-    },
-    ...(isAdmin
-      ? [
-          {
-            label: 'Users',
-            value: users.length,
-            icon: Users,
-          },
-        ]
-      : []),
+    { label: 'Total area (ha)', value: hectares.toFixed(1), icon: Ruler },
+    { label: 'Total plots', value: plots, icon: Layers },
+    { label: 'Distinct crops', value: stats.distinctCrops, icon: Wheat },
+    ...(isAdmin ? [{ label: 'Users', value: users.length, icon: Users }] : [])
   ];
 
-  const tasksDone = Object.values(done).filter(Boolean).length;
+  const roleCounts = ['farmer', 'field_worker', 'admin'].map((role) => [
+    cap(role),
+    users.filter((item) => normalizeRole(item.role) === role).length
+  ]);
 
-  const roleCounts = ['farmer', 'field_worker', 'admin'].map(
-    (r) => [
-      cap(r),
-      users.filter((u) => u.role === r).length,
-    ]
-  );
+  const activeUsers = users.filter(
+    (item) => String(item.status || '').toLowerCase() === 'active'
+  ).length;
 
   return (
     <>
-      {/* Hero section */}
       <motion.div
         className="hero"
         initial={{ opacity: 0, scale: 0.98 }}
@@ -295,48 +351,90 @@ export default function Overview() {
         <SunriseScene className="hero-scene" />
 
         <div className="hero-text">
-          <h1>Welcome, {user.name}!</h1>
-
+          <h1>Welcome, {user?.name || 'User'}!</h1>
           <p>
-            {cap(user.role)} dashboard ·{' '}
+            {cap(user?.role || '')} dashboard ·{' '}
             {new Date().toLocaleDateString(undefined, {
               weekday: 'long',
               day: 'numeric',
               month: 'long',
-              year: 'numeric',
+              year: 'numeric'
             })}
           </p>
         </div>
       </motion.div>
 
-      {/* Statistics cards */}
+      <div
+        className="card active-farm-card"
+        style={{ marginBottom: 18, borderLeft: '5px solid #0f766e' }}
+      >
+        {farmStatus === 'loading' && (
+          <p className="muted">Loading farms…</p>
+        )}
+
+        {farmStatus !== 'loading' && !selectedFarm && (
+          <>
+            <h3>Active farm</h3>
+            <p className="muted">
+              No farm selected. Add a farm in Farm Management to see farm details here.
+            </p>
+            <Link to="/farms" className="btn primary">
+              <Plus size={16} />
+              Add a farm
+            </Link>
+          </>
+        )}
+
+        {selectedFarm && (
+          <>
+            <h3 style={{ marginTop: 0 }}>
+              Active farm: {selectedFarm.name}
+            </h3>
+
+            <p className="muted" style={{ marginTop: 0 }}>
+              This farm is used across your farm operation modules. Change it using the selector in the top bar.
+            </p>
+
+            <div className="mini-grid">
+              <div><b>{selectedFarm.status || '—'}</b>Status</div>
+              <div><b>{selectedFarm.crop || '—'}</b>Primary crop</div>
+              <div><b>{selectedFarm.soil || '—'}</b>Soil</div>
+              <div><b>{selectedFarm.area ?? '—'} {selectedFarm.unit || ''}</b>Area</div>
+              <div><b>{selectedFarm.plots ?? '—'}</b>Plots</div>
+              <div><b>{selectedFarm.location || '—'}</b>Location</div>
+            </div>
+
+            <p style={{ marginBottom: 0 }}>
+              <Link to={`/farms/${selectedFarm.id}`}>Open farm details →</Link>
+            </p>
+          </>
+        )}
+      </div>
+
+      {farmError && <p className="alert error">{farmError}</p>}
+
       <motion.div
         className="cards"
         variants={sectionVariants}
         initial="hidden"
         animate="visible"
       >
-        {cards.map((c) => (
+        {cards.map((card) => (
           <motion.div
             className="card stat"
-            key={c.label}
+            key={card.label}
             variants={cardVariants}
-            whileHover={{
-              y: -5,
-              transition: { duration: 0.2 },
-            }}
+            whileHover={{ y: -5, transition: { duration: 0.2 } }}
           >
-            <c.icon size={22} />
-
+            <card.icon size={22} />
             <div>
-              <AnimatedValue value={c.value} />
-              <span>{c.label}</span>
+              <AnimatedValue value={card.value} />
+              <span>{card.label}</span>
             </div>
           </motion.div>
         ))}
       </motion.div>
 
-      {/* Farm charts */}
       <motion.div
         className="grid3 section"
         variants={sectionVariants}
@@ -345,173 +443,107 @@ export default function Overview() {
       >
         <motion.div className="card" variants={cardVariants}>
           <h3>Farms by status</h3>
-
-          <Bars
-            items={stats.status}
-            max={farms.length}
-            cls="teal"
-          />
+          <Bars items={stats.status} max={farms.length} cls="teal" />
         </motion.div>
 
         <motion.div className="card" variants={cardVariants}>
           <h3>Crop distribution</h3>
-
-          <Bars
-            items={stats.crops}
-            max={stats.crops[0]?.[1]}
-          />
+          <Bars items={stats.crops} max={stats.crops[0]?.[1]} />
         </motion.div>
 
         <motion.div className="card" variants={cardVariants}>
           <h3>Largest farms (ha)</h3>
-
-          <Bars
-            items={stats.byArea}
-            max={stats.byArea[0]?.[1]}
-            cls="amber"
-          />
+          <Bars items={stats.byArea} max={stats.byArea[0]?.[1]} cls="amber" />
         </motion.div>
       </motion.div>
 
-      {/* Weather, tasks and recently added farms */}
       <motion.div
         className="grid3 section"
         variants={sectionVariants}
         initial="hidden"
         animate="visible"
       >
-        {/* Weather */}
-        <motion.div
-          className="card"
-          variants={cardVariants}
-          whileHover={{ y: -4 }}
-        >
-          <h3>Weather</h3>
+        <motion.div className="card" variants={cardVariants} whileHover={{ y: -4 }}>
+          <h3>Weather{selectedFarm ? ` · ${selectedFarm.name}` : ''}</h3>
 
-          <div className="weather">
-            <CloudSun size={42} color="#e09a1f" />
+          {wx.state === 'loading' && <p className="muted">Loading weather…</p>}
+          {wx.state === 'error' && <p className="muted">Weather is unavailable for this farm right now.</p>}
+          {wx.state === 'idle' && <p className="muted">Select a farm to see its weather.</p>}
 
-            <div>
-              <div className="temp">28°C</div>
-              <span className="muted">Partly cloudy</span>
-            </div>
-          </div>
+          {wx.state === 'ready' && wx.data && (
+            <>
+              <div className="weather">
+                <CloudSun size={42} color="#e09a1f" />
+                <div>
+                  <div className="temp">
+                    {wx.data.temperatureC != null
+                      ? `${Math.round(wx.data.temperatureC)}°C`
+                      : '—'}
+                  </div>
+                  <span className="muted">{wx.data.condition || '—'}</span>
+                </div>
+              </div>
 
-          <div className="mini-grid">
-            <div>
-              <Droplets size={16} />
-              <b>62%</b>
-              Humidity
-            </div>
-
-            <div>
-              <Wind size={16} />
-              <b>11 km/h</b>
-              Wind
-            </div>
-
-            <div>
-              <Droplets size={16} />
-              <b>20%</b>
-              Rain chance
-            </div>
-          </div>
+              <div className="mini-grid">
+                <div>
+                  <Droplets size={16} />
+                  <b>{wx.data.humidityPercent != null ? `${Math.round(wx.data.humidityPercent)}%` : '—'}</b>
+                  Humidity
+                </div>
+                <div>
+                  <Wind size={16} />
+                  <b>{wx.data.windSpeedKmh != null ? `${Math.round(wx.data.windSpeedKmh)} km/h` : '—'}</b>
+                  Wind
+                </div>
+                <div>
+                  <Droplets size={16} />
+                  <b>{wx.data.rainfallMm ?? '—'} mm</b>
+                  Rainfall
+                </div>
+              </div>
+            </>
+          )}
         </motion.div>
 
-        {/* Task checklist */}
-        <motion.div
-          className="card"
-          variants={cardVariants}
-          whileHover={{ y: -4 }}
-        >
-          <h3>Task checklist</h3>
-
-          <div className="progress-line">
-            <span>Progress</span>
-            <span>
-              {tasksDone}/{TASKS.length}
-            </span>
-          </div>
-
-          <div
-            className="bar-track"
-            style={{ marginBottom: 8 }}
-          >
-            <motion.div
-              className="bar-fill teal"
-              initial={{ width: 0 }}
-              animate={{
-                width: `${(tasksDone / TASKS.length) * 100}%`,
-              }}
-              transition={{ duration: 0.6, ease: 'easeOut' }}
-            />
-          </div>
-
-          {TASKS.map(([t, when], index) => (
-            <motion.label
-              key={t}
-              className={`task ${done[t] ? 'done' : ''}`}
-              initial={{ opacity: 0, x: -10 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{
-                delay: index * 0.08,
-                duration: 0.3,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={!!done[t]}
-                onChange={(e) =>
-                  setDone((d) => ({
-                    ...d,
-                    [t]: e.target.checked,
-                  }))
-                }
-              />
-
-              <span>{t}</span>
-              <small>{when}</small>
-            </motion.label>
-          ))}
-        </motion.div>
-
-        {/* Recently added farms */}
-        <motion.div
-          className="card"
-          variants={cardVariants}
-          whileHover={{ y: -4 }}
-        >
+        <motion.div className="card" variants={cardVariants} whileHover={{ y: -4 }}>
           <h3>Recently added farms</h3>
 
           {stats.recent.length === 0 ? (
             <p className="muted">No farms yet.</p>
           ) : (
             <ul className="plain">
-              {stats.recent.map((f, index) => (
+              {stats.recent.map((farm, index) => (
                 <motion.li
-                  key={f.id}
+                  key={farm.id}
                   initial={{ opacity: 0, x: 10 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{
-                    delay: index * 0.08,
-                    duration: 0.3,
-                  }}
+                  transition={{ delay: index * 0.08, duration: 0.3 }}
                 >
-                  <Link to={`/farms/${f.id}`}>
-                    {f.name}
-                  </Link>
-
-                  <span className={`badge ${f.status}`}>
-                    {f.status}
+                  <Link to={`/farms/${farm.id}`}>{farm.name}</Link>
+                  <span className={`badge ${String(farm.status || '').toLowerCase()}`}>
+                    {farm.status}
                   </span>
                 </motion.li>
               ))}
             </ul>
           )}
         </motion.div>
+
+        <motion.div className="card" variants={cardVariants} whileHover={{ y: -4 }}>
+          <h3>Farm overview</h3>
+          <p className="muted">Overall information about your registered farms.</p>
+
+          <div className="mini-grid">
+            <div><b>{farms.length}</b>Registered farms</div>
+            <div><b>{plots}</b>Total plots</div>
+            <div><b>{hectares.toFixed(1)} ha</b>Total area</div>
+            <div><b>{stats.distinctCrops}</b>Crop categories</div>
+          </div>
+
+          <Link to="/farms" className="btn ghost">View all farms</Link>
+        </motion.div>
       </motion.div>
 
-      {/* User roles / Soil types and Recent Activities */}
       <motion.div
         className="two-col"
         variants={sectionVariants}
@@ -519,79 +551,46 @@ export default function Overview() {
         animate="visible"
       >
         {isAdmin ? (
-          <motion.div
-            className="card"
-            variants={cardVariants}
-          >
+          <motion.div className="card" variants={cardVariants}>
             <h3>Users by role</h3>
-
             <Bars
               items={roleCounts}
-              max={Math.max(
-                1,
-                ...roleCounts.map((r) => r[1])
-              )}
+              max={Math.max(1, ...roleCounts.map((item) => item[1]))}
             />
-
-            <p
-              className="muted"
-              style={{ marginTop: 12 }}
-            >
-              Active accounts:{' '}
-              {users.filter((u) => u.status === 'active').length}{' '}
-              of {users.length}
+            {usersError && <p className="alert error">{usersError}</p>}
+            <p className="muted" style={{ marginTop: 12 }}>
+              Active accounts: {activeUsers} of {users.length}
             </p>
           </motion.div>
         ) : (
-          <motion.div
-            className="card"
-            variants={cardVariants}
-          >
+          <motion.div className="card" variants={cardVariants}>
             <h3>Soil types</h3>
-
-            <Bars
-              items={stats.soil}
-              max={stats.soil[0]?.[1]}
-            />
+            <Bars items={stats.soil} max={stats.soil[0]?.[1]} />
           </motion.div>
         )}
 
-        {/* Recent activities */}
-        <motion.div
-          className="card recent-activity-card"
-          variants={cardVariants}
-          style={{
-            padding: '22px 24px',
-            minWidth: 0,
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 12,
-              marginBottom: 16,
-            }}
+        {isAdmin && (
+          <motion.div
+            className="card recent-activity-card"
+            variants={cardVariants}
+            style={{ padding: '22px 24px', minWidth: 0 }}
           >
-            <div>
-              <h3 style={{ margin: 0, fontSize: 19 }}>
-                Recent Activities
-              </h3>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                marginBottom: 16
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 19 }}>Recent Activities</h3>
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: '#87968d' }}>
+                  Latest system events
+                </p>
+              </div>
 
-              <p
-                style={{
-                  margin: '4px 0 0',
-                  fontSize: 12,
-                  color: '#87968d',
-                }}
-              >
-                Latest system events
-              </p>
-            </div>
-
-            {isAdmin && (
               <Link
                 to="/activity-history"
                 style={{
@@ -599,131 +598,69 @@ export default function Overview() {
                   textDecoration: 'none',
                   fontSize: 13,
                   fontWeight: 600,
-                  whiteSpace: 'nowrap',
+                  whiteSpace: 'nowrap'
                 }}
               >
                 View all →
               </Link>
-            )}
-          </div>
+            </div>
 
-          {activityLoading ? (
-            <p className="muted">Loading activities...</p>
-          ) : activityError ? (
-            <p className="alert error">{activityError}</p>
-          ) : activities.length === 0 ? (
-            <p className="muted">
-              No activities recorded yet.
-            </p>
-          ) : (
-            <div>
-              {activities.map((activity, index) => {
-                const action = activity.actionType || '';
-
-                const color = action.includes('DELETED')
-                  ? '#42b879'
-                  : action.includes('DEACTIVATED')
-                  ? '#42b879'
-                  : action.includes('ACTIVATED') ||
-                    action.includes('CREATED')
-                  ? '#42b879'
-                  : '#42b879';
-
-                return (
+            {activityLoading ? (
+              <p className="muted">Loading activities...</p>
+            ) : activityError ? (
+              <p className="alert error">{activityError}</p>
+            ) : activities.length === 0 ? (
+              <p className="muted">No activities recorded yet.</p>
+            ) : (
+              <div>
+                {activities.map((activity, index) => (
                   <motion.div
                     key={activity.id}
                     initial={{ opacity: 0, x: 15 }}
                     animate={{ opacity: 1, x: 0 }}
-                    transition={{
-                      duration: 0.35,
-                      delay: index * 0.08,
-                    }}
+                    transition={{ duration: 0.35, delay: index * 0.08 }}
                     style={{
                       display: 'grid',
-                      gridTemplateColumns:
-                        'minmax(130px, 0.9fr) minmax(0, 2fr) 115px',
+                      gridTemplateColumns: 'minmax(130px, 0.9fr) minmax(0, 2fr) 115px',
                       alignItems: 'center',
                       gap: 14,
                       padding: '12px 0',
-                      borderBottom:
-                        index === activities.length - 1
-                          ? 'none'
-                          : '1px solid rgba(255,255,255,0.10)',
+                      borderBottom: index === activities.length - 1
+                        ? 'none'
+                        : '1px solid rgba(255,255,255,0.10)'
                     }}
                   >
-                    {/* Action */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 9,
-                        minWidth: 0,
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 8,
-                          height: 8,
-                          minWidth: 8,
-                          borderRadius: '50%',
-                          background: color,
-                        }}
-                      />
-
-                      <strong
-                        style={{
-                          fontSize: 11,
-                          lineHeight: 1.5,
-                          overflowWrap: 'anywhere',
-                        }}
-                      >
-                        {action.replaceAll('_', ' ')}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                      <span style={{ width: 8, height: 8, minWidth: 8, borderRadius: '50%', background: '#42b879' }} />
+                      <strong style={{ fontSize: 11, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
+                        {String(activity.actionType || '').replaceAll('_', ' ')}
                       </strong>
                     </div>
 
-                    {/* Description */}
-                    <span
-                      style={{
-                        fontSize: 12,
-                        lineHeight: 1.5,
-                        color: '#bdcbc2',
-                        minWidth: 0,
-                      }}
-                    >
-                      {activity.description}
+                    <span style={{ fontSize: 12, lineHeight: 1.5, color: '#bdcbc2', minWidth: 0 }}>
+                      {activity.description || '—'}
                     </span>
 
-                    {/* Date */}
-                    <time
-                      style={{
-                        fontSize: 11,
-                        color: '#87968d',
-                        textAlign: 'right',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {new Date(
-                        activity.createdAt
-                      ).toLocaleDateString()}
-
+                    <time style={{ fontSize: 11, color: '#87968d', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {activity.createdAt
+                        ? new Date(activity.createdAt).toLocaleDateString()
+                        : '—'}
                       <br />
-
-                      {new Date(
-                        activity.createdAt
-                      ).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {activity.createdAt
+                        ? new Date(activity.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
+                        : ''}
                     </time>
                   </motion.div>
-                );
-              })}
-            </div>
-          )}
-        </motion.div>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
       </motion.div>
 
-      {/* Quick actions */}
       <motion.div
         className="card"
         variants={sectionVariants}
@@ -732,15 +669,8 @@ export default function Overview() {
       >
         <h3>Quick actions</h3>
 
-        <motion.div
-          className="actions-row"
-          variants={sectionVariants}
-        >
-          <motion.div
-            variants={cardVariants}
-            whileHover={{ y: -3, scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-          >
+        <motion.div className="actions-row" variants={sectionVariants}>
+          <motion.div variants={cardVariants} whileHover={{ y: -3, scale: 1.02 }} whileTap={{ scale: 0.98 }}>
             <Link className="btn primary" to="/farms">
               <Plus size={16} />
               Manage farms
@@ -748,11 +678,7 @@ export default function Overview() {
           </motion.div>
 
           {isAdmin && (
-            <motion.div
-              variants={cardVariants}
-              whileHover={{ y: -3, scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-            >
+            <motion.div variants={cardVariants} whileHover={{ y: -3, scale: 1.02 }} whileTap={{ scale: 0.98 }}>
               <Link className="btn ghost" to="/users">
                 <UserPlus size={16} />
                 Manage users
@@ -760,14 +686,8 @@ export default function Overview() {
             </motion.div>
           )}
 
-          <motion.div
-            variants={cardVariants}
-            whileHover={{ y: -3, scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-          >
-            <Link className="btn ghost" to="/profile">
-              View profile
-            </Link>
+          <motion.div variants={cardVariants} whileHover={{ y: -3, scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+            <Link className="btn ghost" to="/profile">View profile</Link>
           </motion.div>
         </motion.div>
       </motion.div>
