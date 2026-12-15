@@ -1,3 +1,9 @@
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
 
 .shell {
   display: flex;
@@ -6,54 +12,38 @@
   align-items: stretch;
 }
 
+.dashboard-shell {
+  min-height: 100vh;
+  height: 100vh;
+}
+
+/* ================= SIDEBAR ================= */
+
 .sidebar {
   width: 250px;
   background: linear-gradient(180deg, #1f5a3a 0%, #173f29 60%, #11301f 100%);
   color: #d9eee0;
-  padding: 20px 14px;
   display: flex;
   flex-direction: column;
   position: sticky;
   top: 0;
   height: 100vh;
   height: 100dvh;
-  min-height: 100vh;
-  min-height: 100dvh;
   flex-shrink: 0;
   align-self: flex-start;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: #6b9b7b transparent;
+  overflow: hidden;          /* sidebar itself never scrolls */
+  padding: 0;                /* padding moved to children */
 }
 
-.sidebar::-webkit-scrollbar {
-  width: 6px;
-}
-
-.sidebar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sidebar::-webkit-scrollbar-thumb {
-  background: #6b9b7b;
-  border-radius: 10px;
-}
-
-.sidebar::-webkit-scrollbar-thumb:hover {
-  background: #3e8057;
-}
-
+/* Fixed top: logo */
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
   color: #fff;
-  padding: 6px 10px 22px;
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  background: #1f5a3a;
+  padding: 20px 24px 16px;
+  flex-shrink: 0;            /* logo never shrinks or scrolls */
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
 }
 
 .brand div {
@@ -71,11 +61,45 @@
   color: #f5b84b;
 }
 
+/* Scrollable middle: only the menu scrolls */
 .sidebar nav {
+  flex: 1;
+  min-height: 0;             /* important, otherwise overflow won't work in flex */
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 1;
+  padding: 12px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #6b9b7b transparent;
+}
+
+.sidebar nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar nav::-webkit-scrollbar-thumb {
+  background: #6b9b7b;
+  border-radius: 10px;
+}
+
+.sidebar nav::-webkit-scrollbar-thumb:hover {
+  background: #3e8057;
+}
+
+/* Fixed bottom: note */
+.side-note {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 12px 24px;
+  font-size: .74rem;
+  opacity: .6;
+  border-top: 1px solid rgba(255, 255, 255, .08);
 }
 
 .nav-link {
@@ -125,11 +149,7 @@
   border-left: 3px solid #f6b83f;
 }
 
-.side-note {
-  font-size: .74rem;
-  opacity: .6;
-  padding: 0 10px;
-}
+/* ================= MAIN + TOPBAR ================= */
 
 .main {
   flex: 1;
@@ -214,6 +234,8 @@
   font-size: .86rem;
   color: var(--muted);
 }
+
+/* ================= CONTENT ================= */
 
 .content {
   padding: 24px;
@@ -568,6 +590,8 @@ th {
   margin-bottom: 6px;
 }
 
+/* ================= HERO ================= */
+
 .hero {
   position: relative;
   overflow: hidden;
@@ -640,7 +664,8 @@ th {
   margin: 0;
 }
 
-/* Global farm selector (header) */
+/* ================= GLOBAL FARM SELECTOR (HEADER) ================= */
+
 .farm-selector {
   display: inline-flex;
   align-items: center;
@@ -672,12 +697,7 @@ th {
   color: var(--red);
 }
 
-html,
-body,
-#root {
-  min-height: 100%;
-  margin: 0;
-}
+/* ================= RESPONSIVE ================= */
 
 @media (max-width: 1000px) {
   .grid3 {
@@ -688,7 +708,9 @@ body,
 @media (max-width: 900px) {
   .sidebar {
     position: fixed;
+    top: 0;
     left: 0;
+    height: 100dvh;
     z-index: 40;
     transform: translateX(-100%);
     transition: transform .2s;

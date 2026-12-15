@@ -1,22 +1,18 @@
-
 import { NavLink } from 'react-router-dom';
 import { Sprout } from 'lucide-react';
 import { NAV_ITEMS, can } from '../config/permissions';
 
 export default function Sidebar({ role, open, onClose }) {
-  const visibleItems = NAV_ITEMS.filter((item) =>
-    can(role, item.key)
-  );
+  const visibleItems = NAV_ITEMS.filter((item) => can(role, item.key));
 
-  const sections = [...new Set(
-    visibleItems.map((item) => item.section)
-  )];
+  const sections = [...new Set(visibleItems.map((item) => item.section))];
 
   return (
     <>
       {open && <div className="scrim" onClick={onClose} />}
 
       <aside className={`sidebar ${open ? 'open' : ''}`}>
+        {/* Fixed top */}
         <div className="brand">
           <Sprout size={26} />
           <div>
@@ -25,6 +21,7 @@ export default function Sidebar({ role, open, onClose }) {
           </div>
         </div>
 
+        {/* Scrollable middle */}
         <nav>
           {sections.map((section) => {
             const sectionItems = visibleItems.filter(
@@ -33,34 +30,29 @@ export default function Sidebar({ role, open, onClose }) {
 
             return (
               <div className="sidebar-section" key={section}>
-                <div className="sidebar-section-title">
-                  {section}
-                </div>
+                <div className="sidebar-section-title">{section}</div>
 
-                {sectionItems.map(
-                  ({ key, label, path, icon: Icon }) => (
-                    <NavLink
-                      key={key}
-                      to={path}
-                      end
-                      onClick={onClose}
-                      className={({ isActive }) =>
-                        `nav-link ${isActive ? 'active' : ''}`
-                      }
-                    >
-                      <Icon size={18} />
-                      <span>{label}</span>
-                    </NavLink>
-                  )
-                )}
+                {sectionItems.map(({ key, label, path, icon: Icon }) => (
+                  <NavLink
+                    key={key}
+                    to={path}
+                    end
+                    onClick={onClose}
+                    className={({ isActive }) =>
+                      `nav-link ${isActive ? 'active' : ''}`
+                    }
+                  >
+                    <Icon size={18} />
+                    <span>{label}</span>
+                  </NavLink>
+                ))}
               </div>
             );
           })}
         </nav>
 
-        <p className="side-note">
-          Farm operations workspace
-        </p>
+        {/* Fixed bottom */}
+        <p className="side-note">Farm operations workspace</p>
       </aside>
     </>
   );

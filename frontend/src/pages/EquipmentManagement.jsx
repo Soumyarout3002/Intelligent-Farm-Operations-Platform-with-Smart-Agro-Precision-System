@@ -1,10 +1,4 @@
-
-<<<<<<< HEAD
 import { useEffect, useMemo, useState } from 'react';
-=======
-import { useFarm } from '../context/FarmContext';
-import { useMemo, useState } from 'react';
->>>>>>> origin/main
 import {
   Tractor, Plus, Search, Wrench, CalendarDays, Trash2, X,
   Pencil, Eye, MapPin, Gauge, CheckCircle2, Clock3,
@@ -13,13 +7,16 @@ import {
 
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useFarm } from '../context/FarmContext';
 import { listFarms } from '../services/farmService';
+
 import {
   getEquipment,
   addEquipment,
   updateEquipment as updateEquipmentAPI,
   deleteEquipment as deleteEquipmentAPI
 } from '../services/equipmentService';
+
 import '../styles/equipment.css';
 
 const EQUIPMENT_IMAGES = {
@@ -46,27 +43,80 @@ const emptyForm = {
 
 const statuses = ['Available', 'In Use', 'Maintenance'];
 
-const types = [
-  'Tractor',
-  'Harvester',
-  'Irrigation',
-  'Sprayer',
-  'Other'
-];
+const types = ['Tractor', 'Harvester', 'Irrigation', 'Sprayer', 'Other'];
+
+function normalizeRole(role) {
+  return String(role || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^role_/, '')
+    .replace(/-/g, '_');
+}
+
+function normalizeRows(response) {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.content)) return response.content;
+  if (Array.isArray(response?.items)) return response.items;
+  return [];
+}
+
+// Backend enums like "AVAILABLE" / "IN_USE" -> UI labels
+function normalizeStatus(status) {
+  const value = String(status || '').trim().toLowerCase().replace(/_/g, ' ');
+
+  if (value === 'available') return 'Available';
+  if (value === 'in use' || value === 'inuse' || value === 'booked') return 'In Use';
+  if (value.includes('maint') || value.includes('repair')) return 'Maintenance';
+
+  return status || 'Available';
+}
+
+// Backend "TRACTOR" -> "Tractor"
+function normalizeType(type) {
+  const match = types.find(
+    (option) => option.toLowerCase() === String(type || '').trim().toLowerCase()
+  );
+  return match || type || 'Other';
+}
+
+// Map backend DTO fields to the fields the UI reads
+function normalizeEquipment(item) {
+  const farmName =
+    typeof item.farm === 'string'
+      ? item.farm
+      : item.farm?.name || item.farmName || '';
+
+  return {
+    ...item,
+    type: normalizeType(item.type),
+    status: normalizeStatus(item.status),
+    farmId: item.farmId ?? item.farm?.id ?? '',
+    farm: farmName,
+    fuel: item.fuel ?? item.fuelType ?? '',
+    year: item.year ?? item.manufacturingYear ?? '',
+    maintenance: item.maintenance ?? item.nextMaintenanceDate ?? '',
+    image: item.image ?? item.imageUrl ?? ''
+  };
+}
+
+function toEquipmentList(response) {
+  return normalizeRows(response).map(normalizeEquipment);
+}
 
 function EquipmentImage({ item }) {
   const [failed, setFailed] = useState(false);
 
-  const defaultImage =
-    EQUIPMENT_IMAGES[item.type] || EQUIPMENT_IMAGES.Other;
+  const defaultImage = EQUIPMENT_IMAGES[item.type] || EQUIPMENT_IMAGES.Other;
 
   const customImage =
-    item.image &&
-    !item.image.includes('images.unsplash.com')
-      ? item.image
-      : '';
+    item.image && !item.image.includes('images.unsplash.com') ? item.image : '';
 
   const imageSource = customImage || defaultImage;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [imageSource]);
 
   return (
     <div className="equipment-image-wrap">
@@ -90,10 +140,12 @@ function EquipmentImage({ item }) {
 }
 
 function StatusBadge({ status }) {
+  const normalizedStatus = String(status || '').toLowerCase();
+
   const statusClass =
-    status === 'Available'
+    normalizedStatus === 'available'
       ? 'available'
-      : status === 'In Use'
+      : normalizedStatus === 'in use'
         ? 'in-use'
         : 'maintenance';
 
@@ -106,15 +158,15 @@ function StatusBadge({ status }) {
 
 export default function EquipmentManagement() {
   const navigate = useNavigate();
+
   const { user } = useAuth();
   const { selectedFarm } = useFarm();
 
-  const role = String(user?.role || '').toLowerCase();
+  const role = normalizeRole(user?.role);
 
-  // Backend permits farmers to manage their own farm equipment.
-  // Admins and Field Workers can view equipment.
+  // Farmers and Admins can manage equipment. Field Workers can only view.
   const canManage = ['farmer', 'admin'].includes(role);
-const isFieldWorker = role === 'field_worker';
+  const isFieldWorker = role === 'field_worker';
 
   const [farms, setFarms] = useState([]);
   const [farmId, setFarmId] = useState('');
@@ -122,6 +174,7 @@ const isFieldWorker = role === 'field_worker';
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -135,18 +188,15 @@ const isFieldWorker = role === 'field_worker';
   const [form, setForm] = useState(emptyForm);
   const [selected, setSelected] = useState(null);
 
-  // Load farms and then equipment belonging to the selected farm.
   async function loadEquipment(id) {
     if (!id) {
       setEquipment([]);
       return;
     }
-
-    const rows = await getEquipment(id);
-    setEquipment(Array.isArray(rows) ? rows : []);
+    const response = await getEquipment(id);
+    setEquipment(toEquipmentList(response));
   }
 
-<<<<<<< HEAD
   useEffect(() => {
     let active = true;
 
@@ -155,42 +205,40 @@ const isFieldWorker = role === 'field_worker';
       setError('');
 
       try {
-        const rows = await listFarms();
-
+        const response = await listFarms();
         if (!active) return;
 
-        const farmRows = Array.isArray(rows) ? rows : [];
+        const farmRows = normalizeRows(response);
         setFarms(farmRows);
 
-        if (farmRows.length > 0) {
-          const firstFarmId = String(farmRows[0].id);
-          setFarmId(firstFarmId);
-
-          const equipmentRows = await getEquipment(firstFarmId);
-
-          if (active) {
-            setEquipment(
-              Array.isArray(equipmentRows) ? equipmentRows : []
-            );
-          }
-        } else {
+        if (farmRows.length === 0) {
           setFarmId('');
           setEquipment([]);
+          return;
+        }
+
+        const preferredFarm = farmRows.find(
+          (farm) => String(farm.id) === String(selectedFarm?.id)
+        );
+
+        const initialFarm = preferredFarm || farmRows[0];
+        const initialFarmId = String(initialFarm.id);
+
+        setFarmId(initialFarmId);
+
+        const equipmentResponse = await getEquipment(initialFarmId);
+
+        if (active) {
+          setEquipment(toEquipmentList(equipmentResponse));
         }
       } catch (err) {
         if (active) {
           setError(err.message || 'Unable to load equipment.');
+          setEquipment([]);
         }
       } finally {
         if (active) setLoading(false);
       }
-=======
-  // Field Workers only see equipment belonging
-  // to their assigned farm.
-  const roleVisibleEquipment = useMemo(() => {
-    if (!isFieldWorker) {
-      return equipment;
->>>>>>> origin/main
     }
 
     initialize();
@@ -198,7 +246,7 @@ const isFieldWorker = role === 'field_worker';
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedFarm?.id]);
 
   async function handleFarmChange(event) {
     const id = event.target.value;
@@ -212,7 +260,6 @@ const isFieldWorker = role === 'field_worker';
     if (!id) return;
 
     setLoading(true);
-
     try {
       await loadEquipment(id);
     } catch (err) {
@@ -222,62 +269,41 @@ const isFieldWorker = role === 'field_worker';
     }
   }
 
-  // Only equipment of the farm selected in the header is shown.
-  const visibleEquipment = useMemo(() => {
-    if (!selectedFarm) return [];
-    const name = selectedFarm.name.trim().toLowerCase();
-    return roleVisibleEquipment.filter(
-      (item) => (item.farm || '').trim().toLowerCase() === name
-    );
-  }, [roleVisibleEquipment, selectedFarm]);
+  const currentFarm = farms.find((farm) => String(farm.id) === String(farmId));
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return equipment.filter((item) => {
       const matchesSearch =
-        `${item.name} ${item.type} ${item.farm || ''} ${item.model || ''}`
+        `${item.name || ''} ${item.type || ''} ${item.farm || ''} ${item.model || ''}`
           .toLowerCase()
           .includes(query);
 
-      const matchesStatus =
-        filter === 'All' || item.status === filter;
-
-      const matchesType =
-        typeFilter === 'All' || item.type === typeFilter;
+      const matchesStatus = filter === 'All' || item.status === filter;
+      const matchesType = typeFilter === 'All' || item.type === typeFilter;
 
       return matchesSearch && matchesStatus && matchesType;
     });
   }, [equipment, search, filter, typeFilter]);
 
   const stats = [
-    {
-      label: 'Total Equipment',
-      value: equipment.length,
-      Icon: Tractor,
-      kind: 'total'
-    },
+    { label: 'Total Equipment', value: equipment.length, Icon: Tractor, kind: 'total' },
     {
       label: 'Available',
-      value: equipment.filter(
-        (item) => item.status === 'Available'
-      ).length,
+      value: equipment.filter((item) => item.status === 'Available').length,
       Icon: CheckCircle2,
       kind: 'available'
     },
     {
       label: 'In Use',
-      value: equipment.filter(
-        (item) => item.status === 'In Use'
-      ).length,
+      value: equipment.filter((item) => item.status === 'In Use').length,
       Icon: Clock3,
       kind: 'in-use'
     },
     {
       label: 'Under Maintenance',
-      value: equipment.filter(
-        (item) => item.status === 'Maintenance'
-      ).length,
+      value: equipment.filter((item) => item.status === 'Maintenance').length,
       Icon: Wrench,
       kind: 'maintenance'
     }
@@ -292,30 +318,23 @@ const isFieldWorker = role === 'field_worker';
     }
 
     setEditingId(null);
-<<<<<<< HEAD
-    setForm({
-      ...emptyForm,
-      farmId
-    });
+    setForm({ ...emptyForm, farmId });
     setError('');
     setSuccess('');
-=======
-    setForm({ ...emptyForm, farm: selectedFarm?.name || '' });
->>>>>>> origin/main
     setShowForm(true);
   }
 
   function openEdit(item) {
     if (!canManage) return;
 
-    setEditingId(item.id);
-    setFarmId(String(item.farmId));
+    const itemFarmId = String(item.farmId || farmId);
 
+    setEditingId(item.id);
     setForm({
       ...emptyForm,
       name: item.name || '',
       type: item.type || 'Tractor',
-      farmId: String(item.farmId),
+      farmId: itemFarmId,
       maintenance: item.maintenance || '',
       model: item.model || '',
       power: item.power || '',
@@ -332,11 +351,15 @@ const isFieldWorker = role === 'field_worker';
     setShowForm(true);
   }
 
+  function closeForm() {
+    if (saving) return;
+    setShowForm(false);
+    setEditingId(null);
+    setForm(emptyForm);
+  }
+
   function updateForm(name, value) {
-    setForm((previous) => ({
-      ...previous,
-      [name]: value
-    }));
+    setForm((previous) => ({ ...previous, [name]: value }));
   }
 
   async function submitEquipment(event) {
@@ -344,9 +367,7 @@ const isFieldWorker = role === 'field_worker';
 
     if (!canManage || saving) return;
 
-    const selectedFarmId = editingId !== null
-      ? form.farmId
-      : farmId;
+    const selectedFarmId = form.farmId || farmId;
 
     if (!selectedFarmId) {
       setError('Please select a farm.');
@@ -358,17 +379,14 @@ const isFieldWorker = role === 'field_worker';
       return;
     }
 
-    // These field names match EquipmentRequest.java.
-    // Status is intentionally not sent.
+    // Field names match the EquipmentRequest DTO
     const data = {
       name: form.name.trim(),
       type: form.type,
       model: form.model.trim() || null,
       power: form.power.trim() || null,
       fuelType: form.fuel || null,
-      manufacturingYear: form.year
-        ? Number(form.year)
-        : null,
+      manufacturingYear: form.year ? Number(form.year) : null,
       condition: form.condition || null,
       nextMaintenanceDate: form.maintenance || null,
       description: form.description.trim() || null,
@@ -381,17 +399,15 @@ const isFieldWorker = role === 'field_worker';
 
     try {
       if (editingId !== null) {
-        await updateEquipmentAPI(
-          selectedFarmId,
-          editingId,
-          data
-        );
-
+        await updateEquipmentAPI(selectedFarmId, editingId, data);
         setSuccess('Equipment updated successfully.');
       } else {
         await addEquipment(selectedFarmId, data);
-
         setSuccess('Equipment added successfully.');
+      }
+
+      if (String(selectedFarmId) !== String(farmId)) {
+        setFarmId(String(selectedFarmId));
       }
 
       await loadEquipment(selectedFarmId);
@@ -409,11 +425,7 @@ const isFieldWorker = role === 'field_worker';
   async function handleDelete(item) {
     if (!canManage) return;
 
-    if (
-      !window.confirm(
-        `Are you sure you want to delete "${item.name}"?`
-      )
-    ) {
+    if (!window.confirm(`Are you sure you want to delete "${item.name}"?`)) {
       return;
     }
 
@@ -421,7 +433,7 @@ const isFieldWorker = role === 'field_worker';
     setSuccess('');
 
     try {
-      await deleteEquipmentAPI(item.farmId, item.id);
+      await deleteEquipmentAPI(item.farmId || farmId, item.id);
 
       setEquipment((previous) =>
         previous.filter((equipmentItem) => equipmentItem.id !== item.id)
@@ -468,11 +480,8 @@ const isFieldWorker = role === 'field_worker';
 
       <div className="field">
         <label htmlFor="equipment-farm">Select Farm</label>
-        <select
-          id="equipment-farm"
-          value={farmId}
-          onChange={handleFarmChange}
-        >
+
+        <select id="equipment-farm" value={farmId} onChange={handleFarmChange}>
           <option value="">Select farm</option>
           {farms.map((farm) => (
             <option key={farm.id} value={farm.id}>
@@ -486,22 +495,16 @@ const isFieldWorker = role === 'field_worker';
         <div className="equipment-worker-notice">
           <MapPin size={18} />
           Viewing equipment for your assigned farm.
-          <strong>
-            {farms.find((farm) => String(farm.id) === farmId)?.name || 'Not assigned'}
-          </strong>
+          <strong>{currentFarm?.name || 'Not assigned'}</strong>
         </div>
       )}
 
       <div className="equipment-stats">
         {stats.map(({ label, value, Icon, kind }) => (
-          <div
-            className={`equipment-stat equipment-stat-${kind}`}
-            key={label}
-          >
+          <div className={`equipment-stat equipment-stat-${kind}`} key={label}>
             <div className="equipment-stat-icon">
               <Icon size={25} />
             </div>
-
             <div>
               <h2>{value}</h2>
               <p>{label}</p>
@@ -540,7 +543,6 @@ const isFieldWorker = role === 'field_worker';
       <div className="equipment-toolbar">
         <div className="equipment-search">
           <Search size={18} />
-
           <input
             placeholder="Search equipment, type or farm..."
             value={search}
@@ -613,14 +615,12 @@ const isFieldWorker = role === 'field_worker';
                 <div className="equipment-meta">
                   <span>
                     <MapPin size={15} />
-                    {item.farm}
+                    {item.farm || currentFarm?.name || 'Not specified'}
                   </span>
-
                   <span>
                     <Gauge size={15} />
                     {item.power || 'Not specified'}
                   </span>
-
                   <span>
                     <CalendarDays size={15} />
                     Service: {item.maintenance || 'Not set'}
@@ -628,20 +628,14 @@ const isFieldWorker = role === 'field_worker';
                 </div>
 
                 <div className="equipment-card-actions">
-                  <button
-                    className="equipment-outline-btn"
-                    onClick={() => setSelected(item)}
-                  >
+                  <button className="equipment-outline-btn" onClick={() => setSelected(item)}>
                     <Eye size={15} />
                     View Details
                   </button>
 
                   {canManage && (
                     <>
-                      <button
-                        className="equipment-outline-btn"
-                        onClick={() => openEdit(item)}
-                      >
+                      <button className="equipment-outline-btn" onClick={() => openEdit(item)}>
                         <Pencil size={15} />
                         Edit
                       </button>
@@ -658,10 +652,7 @@ const isFieldWorker = role === 'field_worker';
                   )}
 
                   {item.status === 'Available' && (
-                    <button
-                      className="equipment-book-btn"
-                      onClick={openBookings}
-                    >
+                    <button className="equipment-book-btn" onClick={openBookings}>
                       <CalendarDays size={15} />
                       Book
                     </button>
@@ -690,32 +681,21 @@ const isFieldWorker = role === 'field_worker';
                 <tr key={item.id}>
                   <td><strong>{item.name}</strong></td>
                   <td>{item.type}</td>
-                  <td>{item.farm}</td>
+                  <td>{item.farm || currentFarm?.name || 'Not specified'}</td>
                   <td><StatusBadge status={item.status} /></td>
                   <td>{item.maintenance || 'Not scheduled'}</td>
-
                   <td>
                     <div className="equipment-row-actions">
-                      <button
-                        onClick={() => setSelected(item)}
-                        title="View details"
-                      >
+                      <button onClick={() => setSelected(item)} title="View details">
                         <Eye size={17} />
                       </button>
 
                       {canManage && (
                         <>
-                          <button
-                            onClick={() => openEdit(item)}
-                            title="Edit equipment"
-                          >
+                          <button onClick={() => openEdit(item)} title="Edit equipment">
                             <Pencil size={17} />
                           </button>
-
-                          <button
-                            onClick={() => handleDelete(item)}
-                            title="Delete equipment"
-                          >
+                          <button onClick={() => handleDelete(item)} title="Delete equipment">
                             <Trash2 size={17} />
                           </button>
                         </>
@@ -730,10 +710,7 @@ const isFieldWorker = role === 'field_worker';
       )}
 
       {selected && (
-        <div
-          className="equipment-overlay"
-          onClick={() => setSelected(null)}
-        >
+        <div className="equipment-overlay" onClick={() => setSelected(null)}>
           <div
             className="equipment-modal equipment-details-modal"
             role="dialog"
@@ -742,19 +719,12 @@ const isFieldWorker = role === 'field_worker';
             onClick={(event) => event.stopPropagation()}
           >
             <div className="equipment-modal-header">
-              <button
-                className="equipment-back-btn"
-                onClick={() => setSelected(null)}
-              >
+              <button className="equipment-back-btn" onClick={() => setSelected(null)}>
                 <ArrowLeft size={17} />
                 Back
               </button>
 
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                aria-label="Close details"
-              >
+              <button type="button" onClick={() => setSelected(null)} aria-label="Close details">
                 <X size={20} />
               </button>
             </div>
@@ -772,34 +742,28 @@ const isFieldWorker = role === 'field_worker';
             <div className="equipment-details-grid">
               <div>
                 <span>Assigned Farm</span>
-                <strong>{selected.farm}</strong>
+                <strong>{selected.farm || currentFarm?.name || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Model</span>
                 <strong>{selected.model || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Power</span>
                 <strong>{selected.power || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Fuel Type</span>
                 <strong>{selected.fuel || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Manufacturing Year</span>
                 <strong>{selected.year || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Condition</span>
                 <strong>{selected.condition || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Next Maintenance</span>
                 <strong>{selected.maintenance || 'Not scheduled'}</strong>
@@ -808,17 +772,12 @@ const isFieldWorker = role === 'field_worker';
 
             <div className="equipment-description">
               <h3>Description</h3>
-              <p>
-                {selected.description || 'No description available.'}
-              </p>
+              <p>{selected.description || 'No description available.'}</p>
             </div>
 
             <div className="equipment-detail-actions">
               {selected.status === 'Available' && (
-                <button
-                  className="equipment-book-btn"
-                  onClick={openBookings}
-                >
+                <button className="equipment-book-btn" onClick={openBookings}>
                   <CalendarDays size={17} />
                   Book Equipment
                 </button>
@@ -826,18 +785,12 @@ const isFieldWorker = role === 'field_worker';
 
               {canManage && (
                 <>
-                  <button
-                    className="equipment-outline-btn"
-                    onClick={() => openEdit(selected)}
-                  >
+                  <button className="equipment-outline-btn" onClick={() => openEdit(selected)}>
                     <Pencil size={17} />
                     Edit Details
                   </button>
 
-                  <button
-                    className="equipment-delete"
-                    onClick={() => handleDelete(selected)}
-                  >
+                  <button className="equipment-delete" onClick={() => handleDelete(selected)}>
                     <Trash2 size={17} />
                     Delete
                   </button>
@@ -849,28 +802,16 @@ const isFieldWorker = role === 'field_worker';
       )}
 
       {showForm && canManage && (
-        <div
-          className="equipment-overlay"
-          onClick={() => !saving && setShowForm(false)}
-        >
+        <div className="equipment-overlay" onClick={closeForm}>
           <form
             className="equipment-modal equipment-form-modal"
             onSubmit={submitEquipment}
             onClick={(event) => event.stopPropagation()}
           >
             <div className="equipment-modal-header">
-              <h2>
-                {editingId !== null
-                  ? 'Edit Equipment'
-                  : 'Add New Equipment'}
-              </h2>
+              <h2>{editingId !== null ? 'Edit Equipment' : 'Add New Equipment'}</h2>
 
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                disabled={saving}
-                aria-label="Close form"
-              >
+              <button type="button" onClick={closeForm} disabled={saving} aria-label="Close form">
                 <X size={20} />
               </button>
             </div>
@@ -882,9 +823,7 @@ const isFieldWorker = role === 'field_worker';
                   required
                   maxLength={150}
                   value={form.name}
-                  onChange={(event) =>
-                    updateForm('name', event.target.value)
-                  }
+                  onChange={(event) => updateForm('name', event.target.value)}
                   placeholder="Enter equipment name"
                 />
               </div>
@@ -893,9 +832,7 @@ const isFieldWorker = role === 'field_worker';
                 <label>Equipment Type</label>
                 <select
                   value={form.type}
-                  onChange={(event) =>
-                    updateForm('type', event.target.value)
-                  }
+                  onChange={(event) => updateForm('type', event.target.value)}
                 >
                   {types.map((type) => (
                     <option key={type}>{type}</option>
@@ -903,36 +840,13 @@ const isFieldWorker = role === 'field_worker';
                 </select>
               </div>
 
-<<<<<<< HEAD
               <div className="equipment-full-field">
                 <label>Farm</label>
-=======
-              <div>
-                <label>Farm Name</label>
-                <input
-                  required
-                  value={form.farm}
-                  onChange={(event) =>
-                    updateForm(
-                      'farm',
-                      event.target.value
-                    )
-                  }
-                  placeholder="Enter farm name"
-                  readOnly={editingId === null}
-                />
-              </div>
-
-              <div>
-                <label>Status</label>
->>>>>>> origin/main
                 <select
                   required
                   value={form.farmId}
                   disabled={editingId !== null}
-                  onChange={(event) =>
-                    updateForm('farmId', event.target.value)
-                  }
+                  onChange={(event) => updateForm('farmId', event.target.value)}
                 >
                   <option value="">Select farm</option>
                   {farms.map((farm) => (
@@ -948,9 +862,7 @@ const isFieldWorker = role === 'field_worker';
                 <input
                   maxLength={100}
                   value={form.model}
-                  onChange={(event) =>
-                    updateForm('model', event.target.value)
-                  }
+                  onChange={(event) => updateForm('model', event.target.value)}
                   placeholder="e.g. Mahindra 575 DI"
                 />
               </div>
@@ -960,9 +872,7 @@ const isFieldWorker = role === 'field_worker';
                 <input
                   maxLength={50}
                   value={form.power}
-                  onChange={(event) =>
-                    updateForm('power', event.target.value)
-                  }
+                  onChange={(event) => updateForm('power', event.target.value)}
                   placeholder="e.g. 45 HP"
                 />
               </div>
@@ -971,9 +881,7 @@ const isFieldWorker = role === 'field_worker';
                 <label>Fuel Type</label>
                 <select
                   value={form.fuel}
-                  onChange={(event) =>
-                    updateForm('fuel', event.target.value)
-                  }
+                  onChange={(event) => updateForm('fuel', event.target.value)}
                 >
                   <option>Diesel</option>
                   <option>Petrol</option>
@@ -990,9 +898,7 @@ const isFieldWorker = role === 'field_worker';
                   min="1950"
                   max="2100"
                   value={form.year}
-                  onChange={(event) =>
-                    updateForm('year', event.target.value)
-                  }
+                  onChange={(event) => updateForm('year', event.target.value)}
                   placeholder="2024"
                 />
               </div>
@@ -1001,9 +907,7 @@ const isFieldWorker = role === 'field_worker';
                 <label>Condition</label>
                 <select
                   value={form.condition}
-                  onChange={(event) =>
-                    updateForm('condition', event.target.value)
-                  }
+                  onChange={(event) => updateForm('condition', event.target.value)}
                 >
                   <option>Excellent</option>
                   <option>Good</option>
@@ -1017,9 +921,7 @@ const isFieldWorker = role === 'field_worker';
                 <input
                   type="date"
                   value={form.maintenance}
-                  onChange={(event) =>
-                    updateForm('maintenance', event.target.value)
-                  }
+                  onChange={(event) => updateForm('maintenance', event.target.value)}
                 />
               </div>
 
@@ -1029,9 +931,7 @@ const isFieldWorker = role === 'field_worker';
                   type="url"
                   maxLength={1000}
                   value={form.image}
-                  onChange={(event) =>
-                    updateForm('image', event.target.value)
-                  }
+                  onChange={(event) => updateForm('image', event.target.value)}
                   placeholder="Optional custom image URL"
                 />
               </div>
@@ -1042,9 +942,7 @@ const isFieldWorker = role === 'field_worker';
                   rows={3}
                   maxLength={1000}
                   value={form.description}
-                  onChange={(event) =>
-                    updateForm('description', event.target.value)
-                  }
+                  onChange={(event) => updateForm('description', event.target.value)}
                   placeholder="Describe this equipment..."
                 />
               </div>
