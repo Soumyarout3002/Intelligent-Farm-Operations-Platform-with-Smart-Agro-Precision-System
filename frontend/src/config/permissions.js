@@ -3,14 +3,16 @@ import {
   LayoutDashboard,
   Users,
   Tractor,
-  UserCircle,
   Package,
   Wrench,
   CalendarDays,
   ClipboardList,
   CloudSun,
-  Bell,
+  Droplets,
+  BarChart3,
   Bot,
+  Map,
+  Sprout,
 } from 'lucide-react';
 
 // Frontend role permissions.
@@ -19,20 +21,25 @@ export const ROLE_PERMISSIONS = {
   farmer: [
     'overview',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'inventory',
     'equipment',
     'equipmentBookings',
     'resources',
     'weather',
+    'irrigation',
+    'analytics',
     'aiAssistant',
     'notifications',
-    'aiAssistant'
   ],
 
   field_worker: [
     'overview',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'equipment',
     'equipmentBookings',
@@ -46,20 +53,22 @@ export const ROLE_PERMISSIONS = {
     'users',
     'activity-history',
     'farms',
+    'gisMapping',
+    'cropLifecycle',
     'profile',
     'inventory',
     'equipment',
     'equipmentBookings',
     'resources',
     'weather',
+    'irrigation',
+    'analytics',
     'aiAssistant',
     'notifications',
   ],
 };
 
 // Sidebar navigation
-// Activity History intentionally does not appear in the sidebar.
-// It is accessible through the Dashboard's "View all" link.
 export const NAV_ITEMS = [
   {
     key: 'overview',
@@ -78,6 +87,18 @@ export const NAV_ITEMS = [
     label: 'Farm Management',
     path: '/farms',
     icon: Tractor,
+  },
+  {
+    key: 'gisMapping',
+    label: 'GIS Farm Mapping',
+    path: '/gis-farm-mapping',
+    icon: Map,
+  },
+  {
+    key: 'cropLifecycle',
+    label: 'Crop Lifecycle Tracking',
+    path: '/crop-lifecycle-tracking',
+    icon: Sprout,
   },
   {
     key: 'inventory',
@@ -110,22 +131,22 @@ export const NAV_ITEMS = [
     icon: CloudSun,
   },
   {
-  key: 'aiAssistant',
-  label: 'AI Assistant',
-  path: '/ai-assistant',
-  icon: Bot,
+    key: 'irrigation',
+    label: 'Irrigation Scheduling',
+    path: '/irrigation',
+    icon: Droplets,
   },
   {
-    key: 'notifications',
-    label: 'Notifications',
-    path: '/notifications',
-    icon: Bell,
+    key: 'analytics',
+    label: 'Agricultural Analytics',
+    path: '/analytics',
+    icon: BarChart3,
   },
   {
-    key: 'profile',
-    label: 'User Profile',
-    path: '/profile',
-    icon: UserCircle,
+    key: 'aiAssistant',
+    label: 'AI Assistant',
+    path: '/ai-assistant',
+    icon: Bot,
   },
 ];
 

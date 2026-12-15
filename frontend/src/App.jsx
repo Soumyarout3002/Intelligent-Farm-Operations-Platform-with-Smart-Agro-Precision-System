@@ -26,11 +26,14 @@ import ActivityHistory from './pages/ActivityHistory';
 import WeatherMonitoring from './pages/WeatherMonitoring';
 import AIAssistant from './pages/aiAssistant';
 import Notifications from './pages/Notifications';
+import IrrigationScheduling from './pages/IrrigationScheduling';
+import AgriculturalAnalytics from './pages/AgriculturalAnalytics';
 
-// New modules
+// GIS Farm Mapping and Crop Lifecycle modules
 import GISFarmMapping from './pages/GISFarmMapping';
 import CropLifecycleTracking from './pages/CropLifecycleTracking';
 
+// Protected route permission checking
 function Guard({ perm, children }) {
   const { user } = useAuth();
 
@@ -41,6 +44,7 @@ function Guard({ perm, children }) {
   return can(user.role, perm) ? children : <AccessDenied />;
 }
 
+// Prevent logged-in users from accessing public auth pages
 function PublicOnly({ children }) {
   const { user } = useAuth();
   return user ? <Navigate to="/overview" replace /> : children;
@@ -98,6 +102,7 @@ export default function App() {
 
       {/* Protected dashboard routes */}
       <Route element={<DashboardLayout />}>
+        {/* Overview */}
         <Route
           path="/overview"
           element={
@@ -107,6 +112,7 @@ export default function App() {
           }
         />
 
+        {/* User Management */}
         <Route
           path="/users"
           element={
@@ -116,6 +122,7 @@ export default function App() {
           }
         />
 
+        {/* Farm Management */}
         <Route
           path="/farms"
           element={
@@ -134,6 +141,27 @@ export default function App() {
           }
         />
 
+        {/* GIS Farm Mapping */}
+        <Route
+          path="/gis-farm-mapping"
+          element={
+            <Guard perm="gisMapping">
+              <GISFarmMapping />
+            </Guard>
+          }
+        />
+
+        {/* Crop Lifecycle Tracking */}
+        <Route
+          path="/crop-lifecycle-tracking"
+          element={
+            <Guard perm="cropLifecycle">
+              <CropLifecycleTracking />
+            </Guard>
+          }
+        />
+
+        {/* User Profile */}
         <Route
           path="/profile"
           element={
@@ -143,6 +171,7 @@ export default function App() {
           }
         />
 
+        {/* Inventory Management */}
         <Route
           path="/inventory"
           element={
@@ -152,6 +181,7 @@ export default function App() {
           }
         />
 
+        {/* Equipment Management */}
         <Route
           path="/equipment"
           element={
@@ -161,6 +191,7 @@ export default function App() {
           }
         />
 
+        {/* Equipment Bookings */}
         <Route
           path="/equipment/bookings"
           element={
@@ -170,6 +201,7 @@ export default function App() {
           }
         />
 
+        {/* Farm Resource Planning */}
         <Route
           path="/resources"
           element={
@@ -179,6 +211,7 @@ export default function App() {
           }
         />
 
+        {/* Weather Monitoring */}
         <Route
           path="/weather"
           element={
@@ -188,28 +221,33 @@ export default function App() {
           }
         />
 
-        {/* GIS Farm Mapping */}
+        {/* Irrigation Scheduling */}
         <Route
-          path="/gis-mapping"
+          path="/irrigation"
           element={
-            <Guard perm="gis">
-              <GISFarmMapping />
+            <Guard perm="irrigation">
+              <IrrigationScheduling />
             </Guard>
           }
         />
 
-        {/* Crop Lifecycle Tracking */}
+        {/* Agricultural Analytics */}
         <Route
-          path="/crop-lifecycle"
+          path="/analytics"
           element={
-            <Guard perm="cropLifecycle">
-              <CropLifecycleTracking />
+            <Guard perm="analytics">
+              <AgriculturalAnalytics />
             </Guard>
           }
         />
 
-        <Route path="/ai-assistant" element={<AIAssistant />} />
+        {/* AI Assistant */}
+        <Route
+          path="/ai-assistant"
+          element={<AIAssistant />}
+        />
 
+        {/* Notifications */}
         <Route
           path="/notifications"
           element={
@@ -220,7 +258,7 @@ export default function App() {
         />
       </Route>
 
-      {/* Activity history */}
+      {/* Activity History */}
       <Route
         path="/activity-history"
         element={
@@ -231,8 +269,15 @@ export default function App() {
       />
 
       {/* Default routes */}
-      <Route path="/" element={<Navigate to="/overview" replace />} />
-      <Route path="*" element={<Navigate to="/overview" replace />} />
+      <Route
+        path="/"
+        element={<Navigate to="/overview" replace />}
+      />
+
+      <Route
+        path="*"
+        element={<Navigate to="/overview" replace />}
+      />
     </Routes>
   );
 }
