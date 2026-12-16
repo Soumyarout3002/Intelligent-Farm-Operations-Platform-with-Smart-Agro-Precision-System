@@ -1,9 +1,4 @@
 
-import FarmResourcePlanning from './pages/FarmResourcePlanning';
-import EquipmentBookings from './pages/EquipmentBookings';
-import EquipmentManagement from './pages/EquipmentManagement';
-import InventoryManagement from './pages/InventoryManagement';
-
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { can } from './config/permissions';
@@ -26,14 +21,18 @@ import ActivityHistory from './pages/ActivityHistory';
 import WeatherMonitoring from './pages/WeatherMonitoring';
 import AIAssistant from './pages/aiAssistant';
 import Notifications from './pages/Notifications';
+
+import FarmResourcePlanning from './pages/FarmResourcePlanning';
+import EquipmentBookings from './pages/EquipmentBookings';
+import EquipmentManagement from './pages/EquipmentManagement';
+import InventoryManagement from './pages/InventoryManagement';
+import FieldWorkerTasks from './pages/FieldWorkerTasks';
+
 import IrrigationScheduling from './pages/IrrigationScheduling';
 import AgriculturalAnalytics from './pages/AgriculturalAnalytics';
-
-// GIS Farm Mapping and Crop Lifecycle modules
 import GISFarmMapping from './pages/GISFarmMapping';
 import CropLifecycleTracking from './pages/CropLifecycleTracking';
 
-// Protected route permission checking
 function Guard({ perm, children }) {
   const { user } = useAuth();
 
@@ -44,7 +43,6 @@ function Guard({ perm, children }) {
   return can(user.role, perm) ? children : <AccessDenied />;
 }
 
-// Prevent logged-in users from accessing public auth pages
 function PublicOnly({ children }) {
   const { user } = useAuth();
   return user ? <Navigate to="/overview" replace /> : children;
@@ -53,231 +51,111 @@ function PublicOnly({ children }) {
 export default function App() {
   return (
     <Routes>
-      {/* Public authentication routes */}
       <Route
         path="/login"
-        element={
-          <PublicOnly>
-            <Login />
-          </PublicOnly>
-        }
+        element={<PublicOnly><Login /></PublicOnly>}
       />
-
       <Route
         path="/register"
-        element={
-          <PublicOnly>
-            <Register />
-          </PublicOnly>
-        }
+        element={<PublicOnly><Register /></PublicOnly>}
       />
-
       <Route
         path="/forgot-password"
-        element={
-          <PublicOnly>
-            <ForgotPassword />
-          </PublicOnly>
-        }
+        element={<PublicOnly><ForgotPassword /></PublicOnly>}
       />
-
       <Route
         path="/reset-password"
-        element={
-          <PublicOnly>
-            <ResetPassword />
-          </PublicOnly>
-        }
+        element={<PublicOnly><ResetPassword /></PublicOnly>}
       />
-
-      {/* Invitation acceptance route */}
       <Route
         path="/accept-invitation"
-        element={
-          <PublicOnly>
-            <AcceptInvitation />
-          </PublicOnly>
-        }
+        element={<PublicOnly><AcceptInvitation /></PublicOnly>}
       />
 
-      {/* Protected dashboard routes */}
       <Route element={<DashboardLayout />}>
-        {/* Overview */}
-        <Route
-          path="/overview"
-          element={
-            <Guard perm="overview">
-              <Overview />
-            </Guard>
-          }
-        />
+        <Route path="/overview" element={
+          <Guard perm="overview"><Overview /></Guard>
+        } />
 
-        {/* User Management */}
-        <Route
-          path="/users"
-          element={
-            <Guard perm="users">
-              <UserManagement />
-            </Guard>
-          }
-        />
+        <Route path="/users" element={
+          <Guard perm="users"><UserManagement /></Guard>
+        } />
 
-        {/* Farm Management */}
-        <Route
-          path="/farms"
-          element={
-            <Guard perm="farms">
-              <FarmManagement />
-            </Guard>
-          }
-        />
+        <Route path="/farms" element={
+          <Guard perm="farms"><FarmManagement /></Guard>
+        } />
 
-        <Route
-          path="/farms/:id"
-          element={
-            <Guard perm="farms">
-              <FarmDetails />
-            </Guard>
-          }
-        />
+        <Route path="/farms/:id" element={
+          <Guard perm="farms"><FarmDetails /></Guard>
+        } />
 
-        {/* GIS Farm Mapping */}
-        <Route
-          path="/gis-farm-mapping"
-          element={
-            <Guard perm="gisMapping">
-              <GISFarmMapping />
-            </Guard>
-          }
-        />
+        <Route path="/gis-farm-mapping" element={
+          <Guard perm="gisMapping"><GISFarmMapping /></Guard>
+        } />
 
-        {/* Crop Lifecycle Tracking */}
-        <Route
-          path="/crop-lifecycle-tracking"
-          element={
-            <Guard perm="cropLifecycle">
-              <CropLifecycleTracking />
-            </Guard>
-          }
-        />
+        <Route path="/crop-lifecycle-tracking" element={
+          <Guard perm="cropLifecycle"><CropLifecycleTracking /></Guard>
+        } />
 
-        {/* User Profile */}
-        <Route
-          path="/profile"
-          element={
-            <Guard perm="profile">
-              <Profile />
-            </Guard>
-          }
-        />
+        <Route path="/profile" element={
+          <Guard perm="profile"><Profile /></Guard>
+        } />
 
-        {/* Inventory Management */}
-        <Route
-          path="/inventory"
-          element={
-            <Guard perm="inventory">
-              <InventoryManagement />
-            </Guard>
-          }
-        />
+        <Route path="/inventory" element={
+          <Guard perm="inventory"><InventoryManagement /></Guard>
+        } />
 
-        {/* Equipment Management */}
-        <Route
-          path="/equipment"
-          element={
-            <Guard perm="equipment">
-              <EquipmentManagement />
-            </Guard>
-          }
-        />
+        <Route path="/equipment" element={
+          <Guard perm="equipment"><EquipmentManagement /></Guard>
+        } />
 
-        {/* Equipment Bookings */}
-        <Route
-          path="/equipment/bookings"
-          element={
-            <Guard perm="equipment">
-              <EquipmentBookings />
-            </Guard>
-          }
-        />
+        <Route path="/equipment/bookings" element={
+          <Guard perm="equipment"><EquipmentBookings /></Guard>
+        } />
 
-        {/* Farm Resource Planning */}
-        <Route
-          path="/resources"
-          element={
-            <Guard perm="resources">
-              <FarmResourcePlanning />
-            </Guard>
-          }
-        />
+        <Route path="/resources" element={
+          <Guard perm="resources"><FarmResourcePlanning /></Guard>
+        } />
 
-        {/* Weather Monitoring */}
-        <Route
-          path="/weather"
-          element={
-            <Guard perm="weather">
-              <WeatherMonitoring />
-            </Guard>
-          }
-        />
+        <Route path="/weather" element={
+          <Guard perm="weather"><WeatherMonitoring /></Guard>
+        } />
 
-        {/* Irrigation Scheduling */}
-        <Route
-          path="/irrigation"
-          element={
-            <Guard perm="irrigation">
-              <IrrigationScheduling />
-            </Guard>
-          }
-        />
+        <Route path="/field-work" element={
+          <Guard perm="fieldWork"><FieldWorkerTasks /></Guard>
+        } />
 
-        {/* Agricultural Analytics */}
-        <Route
-          path="/analytics"
-          element={
-            <Guard perm="analytics">
-              <AgriculturalAnalytics />
-            </Guard>
-          }
-        />
+        <Route path="/gis-mapping" element={
+          <Guard perm="gis"><GISFarmMapping /></Guard>
+        } />
 
-        {/* AI Assistant */}
-        <Route
-          path="/ai-assistant"
-          element={<AIAssistant />}
-        />
+        <Route path="/irrigation" element={
+          <Guard perm="irrigation"><IrrigationScheduling /></Guard>
+        } />
 
-        {/* Notifications */}
-        <Route
-          path="/notifications"
-          element={
-            <Guard perm="notifications">
-              <Notifications />
-            </Guard>
-          }
-        />
+        <Route path="/crop-lifecycle" element={
+          <Guard perm="cropLifecycle"><CropLifecycleTracking /></Guard>
+        } />
+
+        <Route path="/analytics" element={
+          <Guard perm="analytics"><AgriculturalAnalytics /></Guard>
+        } />
+
+        <Route path="/ai-assistant" element={
+          <Guard perm="aiAssistant"><AIAssistant /></Guard>
+        } />
+
+        <Route path="/notifications" element={
+          <Guard perm="notifications"><Notifications /></Guard>
+        } />
       </Route>
 
-      {/* Activity History */}
-      <Route
-        path="/activity-history"
-        element={
-          <Guard perm="users">
-            <ActivityHistory />
-          </Guard>
-        }
-      />
+      <Route path="/activity-history" element={
+        <Guard perm="users"><ActivityHistory /></Guard>
+      } />
 
-      {/* Default routes */}
-      <Route
-        path="/"
-        element={<Navigate to="/overview" replace />}
-      />
-
-      <Route
-        path="*"
-        element={<Navigate to="/overview" replace />}
-      />
+      <Route path="/" element={<Navigate to="/overview" replace />} />
+      <Route path="*" element={<Navigate to="/overview" replace />} />
     </Routes>
   );
 }
