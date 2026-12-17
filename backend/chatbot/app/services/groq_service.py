@@ -68,7 +68,7 @@ async def generate_structured_answer(
     response = await client.chat.completions.create(
         model=MODEL,
         temperature=0.3,
-        max_tokens=250,
+        max_tokens=800,
         messages=[
             {
                 "role": "system",
