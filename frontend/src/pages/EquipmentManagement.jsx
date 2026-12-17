@@ -1,34 +1,23 @@
-
-import { useFarm } from '../context/FarmContext';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Tractor,
-  Plus,
-  Search,
-  Wrench,
-  CalendarDays,
-  Trash2,
-  X,
-  Pencil,
-  Eye,
-  MapPin,
-  Gauge,
-  CheckCircle2,
-  Clock3,
-  LayoutGrid,
-  List,
-  ArrowLeft,
-  Save
+  Tractor, Plus, Search, Wrench, CalendarDays, Trash2, X,
+  Pencil, Eye, MapPin, Gauge, CheckCircle2, Clock3,
+  LayoutGrid, List, ArrowLeft, Save
 } from 'lucide-react';
 
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useFarm } from '../context/FarmContext';
+import { listFarms } from '../services/farmService';
+
+import {
+  getEquipment,
+  addEquipment,
+  updateEquipment as updateEquipmentAPI,
+  deleteEquipment as deleteEquipmentAPI
+} from '../services/equipmentService';
+
 import '../styles/equipment.css';
-
-// Keep the same storage key to preserve your equipment records.
-const STORAGE_KEY = 'fvn_equipment_v2';
-
-// Each type now points to an actual local image file.
 
 const EQUIPMENT_IMAGES = {
   Tractor: '/equipment/tractor.jpg',
@@ -38,60 +27,10 @@ const EQUIPMENT_IMAGES = {
   Other: '/equipment/other.jpg',
 };
 
-
-const initialEquipment = [
-  {
-    id: 1,
-    name: 'Mahindra Tractor',
-    type: 'Tractor',
-    farm: 'Green Valley Farm',
-    status: 'Available',
-    maintenance: '2026-11-15',
-    model: 'Mahindra 575 DI',
-    power: '45 HP',
-    fuel: 'Diesel',
-    year: '2023',
-    condition: 'Excellent',
-    description:
-      'A powerful agricultural tractor used for ploughing, cultivation and transportation.'
-  },
-  {
-    id: 2,
-    name: 'Water Pump',
-    type: 'Irrigation',
-    farm: 'Riverbend Paddy Fields',
-    status: 'In Use',
-    maintenance: '2026-11-20',
-    model: 'Agricultural Water Pump',
-    power: '5 HP',
-    fuel: 'Electric',
-    year: '2024',
-    condition: 'Good',
-    description:
-      'An irrigation pump used to supply water to agricultural fields.'
-  },
-  {
-    id: 3,
-    name: 'Combine Harvester',
-    type: 'Harvester',
-    farm: 'Green Valley Farm',
-    status: 'Maintenance',
-    maintenance: '2026-10-30',
-    model: 'Combine Harvester',
-    power: '150 HP',
-    fuel: 'Diesel',
-    year: '2022',
-    condition: 'Under Service',
-    description:
-      'A harvesting machine used to cut, thresh and collect crops efficiently.'
-  }
-];
-
 const emptyForm = {
   name: '',
   type: 'Tractor',
-  farm: '',
-  status: 'Available',
+  farmId: '',
   maintenance: '',
   model: '',
   power: '',
@@ -102,53 +41,82 @@ const emptyForm = {
   image: ''
 };
 
-const statuses = [
-  'Available',
-  'In Use',
-  'Maintenance'
-];
+const statuses = ['Available', 'In Use', 'Maintenance'];
 
-const types = [
-  'Tractor',
-  'Harvester',
-  'Irrigation',
-  'Sprayer',
-  'Other'
-];
+const types = ['Tractor', 'Harvester', 'Irrigation', 'Sprayer', 'Other'];
 
-function readEquipment() {
-  try {
-    const saved = JSON.parse(
-      localStorage.getItem(STORAGE_KEY)
-    );
-
-    return Array.isArray(saved)
-      ? saved
-      : initialEquipment;
-  } catch {
-    return initialEquipment;
-  }
+function normalizeRole(role) {
+  return String(role || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^role_/, '')
+    .replace(/-/g, '_');
 }
 
-// Equipment images with automatic fallback.
+function normalizeRows(response) {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.content)) return response.content;
+  if (Array.isArray(response?.items)) return response.items;
+  return [];
+}
+
+// Backend enums like "AVAILABLE" / "IN_USE" -> UI labels
+function normalizeStatus(status) {
+  const value = String(status || '').trim().toLowerCase().replace(/_/g, ' ');
+
+  if (value === 'available') return 'Available';
+  if (value === 'in use' || value === 'inuse' || value === 'booked') return 'In Use';
+  if (value.includes('maint') || value.includes('repair')) return 'Maintenance';
+
+  return status || 'Available';
+}
+
+// Backend "TRACTOR" -> "Tractor"
+function normalizeType(type) {
+  const match = types.find(
+    (option) => option.toLowerCase() === String(type || '').trim().toLowerCase()
+  );
+  return match || type || 'Other';
+}
+
+// Map backend DTO fields to the fields the UI reads
+function normalizeEquipment(item) {
+  const farmName =
+    typeof item.farm === 'string'
+      ? item.farm
+      : item.farm?.name || item.farmName || '';
+
+  return {
+    ...item,
+    type: normalizeType(item.type),
+    status: normalizeStatus(item.status),
+    farmId: item.farmId ?? item.farm?.id ?? '',
+    farm: farmName,
+    fuel: item.fuel ?? item.fuelType ?? '',
+    year: item.year ?? item.manufacturingYear ?? '',
+    maintenance: item.maintenance ?? item.nextMaintenanceDate ?? '',
+    image: item.image ?? item.imageUrl ?? ''
+  };
+}
+
+function toEquipmentList(response) {
+  return normalizeRows(response).map(normalizeEquipment);
+}
+
 function EquipmentImage({ item }) {
   const [failed, setFailed] = useState(false);
 
-  const defaultImage =
-    EQUIPMENT_IMAGES[item.type] ||
-    EQUIPMENT_IMAGES.Other;
+  const defaultImage = EQUIPMENT_IMAGES[item.type] || EQUIPMENT_IMAGES.Other;
 
-  // Old image URLs are ignored so previous wrong
-  // Unsplash images do not continue appearing.
-  // Local images are used unless the user enters
-  // a new custom image URL.
   const customImage =
-    item.image &&
-    !item.image.includes('images.unsplash.com')
-      ? item.image
-      : '';
+    item.image && !item.image.includes('images.unsplash.com') ? item.image : '';
 
   const imageSource = customImage || defaultImage;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [imageSource]);
 
   return (
     <div className="equipment-image-wrap">
@@ -172,35 +140,43 @@ function EquipmentImage({ item }) {
 }
 
 function StatusBadge({ status }) {
+  const normalizedStatus = String(status || '').toLowerCase();
+
   const statusClass =
-    status === 'Available'
+    normalizedStatus === 'available'
       ? 'available'
-      : status === 'In Use'
+      : normalizedStatus === 'in use'
         ? 'in-use'
         : 'maintenance';
 
   return (
     <span className={`equipment-status ${statusClass}`}>
-      {status}
+      {status || 'Unknown'}
     </span>
   );
 }
 
 export default function EquipmentManagement() {
   const navigate = useNavigate();
+
   const { user } = useAuth();
   const { selectedFarm } = useFarm();
 
-  const canManage =
-    user?.role === 'admin' ||
-    user?.role === 'farmer';
+  const role = normalizeRole(user?.role);
 
-  const isFieldWorker =
-    user?.role === 'fieldWorker';
+  // Farmers and Admins can manage equipment. Field Workers can only view.
+  const canManage = ['farmer', 'admin'].includes(role);
+  const isFieldWorker = role === 'field_worker';
 
-  const [equipment, setEquipment] = useState(
-    readEquipment
-  );
+  const [farms, setFarms] = useState([]);
+  const [farmId, setFarmId] = useState('');
+  const [equipment, setEquipment] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
@@ -212,104 +188,122 @@ export default function EquipmentManagement() {
   const [form, setForm] = useState(emptyForm);
   const [selected, setSelected] = useState(null);
 
-  function saveEquipment(updated) {
-    setEquipment(updated);
-
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(updated)
-    );
+  async function loadEquipment(id) {
+    if (!id) {
+      setEquipment([]);
+      return;
+    }
+    const response = await getEquipment(id);
+    setEquipment(toEquipmentList(response));
   }
 
-  // Field Workers only see equipment belonging
-  // to their assigned farm.
-  const roleVisibleEquipment = useMemo(() => {
-    if (!isFieldWorker) {
-      return equipment;
+  useEffect(() => {
+    let active = true;
+
+    async function initialize() {
+      setLoading(true);
+      setError('');
+
+      try {
+        const response = await listFarms();
+        if (!active) return;
+
+        const farmRows = normalizeRows(response);
+        setFarms(farmRows);
+
+        if (farmRows.length === 0) {
+          setFarmId('');
+          setEquipment([]);
+          return;
+        }
+
+        const preferredFarm = farmRows.find(
+          (farm) => String(farm.id) === String(selectedFarm?.id)
+        );
+
+        const initialFarm = preferredFarm || farmRows[0];
+        const initialFarmId = String(initialFarm.id);
+
+        setFarmId(initialFarmId);
+
+        const equipmentResponse = await getEquipment(initialFarmId);
+
+        if (active) {
+          setEquipment(toEquipmentList(equipmentResponse));
+        }
+      } catch (err) {
+        if (active) {
+          setError(err.message || 'Unable to load equipment.');
+          setEquipment([]);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
-    const assignedFarm = (
-      user?.assignedFarm || ''
-    ).trim().toLowerCase();
+    initialize();
 
-    if (!assignedFarm) {
-      return [];
+    return () => {
+      active = false;
+    };
+  }, [selectedFarm?.id]);
+
+  async function handleFarmChange(event) {
+    const id = event.target.value;
+
+    setFarmId(id);
+    setEquipment([]);
+    setSelected(null);
+    setError('');
+    setSuccess('');
+
+    if (!id) return;
+
+    setLoading(true);
+    try {
+      await loadEquipment(id);
+    } catch (err) {
+      setError(err.message || 'Unable to load farm equipment.');
+    } finally {
+      setLoading(false);
     }
+  }
 
-    return equipment.filter(
-      (item) =>
-        item.farm.trim().toLowerCase() ===
-        assignedFarm
-    );
-  }, [equipment, isFieldWorker, user?.assignedFarm]);
-
-  // Only equipment of the farm selected in the header is shown.
-  const visibleEquipment = useMemo(() => {
-    if (!selectedFarm) return [];
-    const name = selectedFarm.name.trim().toLowerCase();
-    return roleVisibleEquipment.filter(
-      (item) => (item.farm || '').trim().toLowerCase() === name
-    );
-  }, [roleVisibleEquipment, selectedFarm]);
+  const currentFarm = farms.find((farm) => String(farm.id) === String(farmId));
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return visibleEquipment.filter((item) => {
+    return equipment.filter((item) => {
       const matchesSearch =
-        `${item.name} ${item.type} ${item.farm} ${item.model || ''}`
+        `${item.name || ''} ${item.type || ''} ${item.farm || ''} ${item.model || ''}`
           .toLowerCase()
           .includes(query);
 
-      const matchesStatus =
-        filter === 'All' ||
-        item.status === filter;
+      const matchesStatus = filter === 'All' || item.status === filter;
+      const matchesType = typeFilter === 'All' || item.type === typeFilter;
 
-      const matchesType =
-        typeFilter === 'All' ||
-        item.type === typeFilter;
-
-      return (
-        matchesSearch &&
-        matchesStatus &&
-        matchesType
-      );
+      return matchesSearch && matchesStatus && matchesType;
     });
-  }, [
-    visibleEquipment,
-    search,
-    filter,
-    typeFilter
-  ]);
+  }, [equipment, search, filter, typeFilter]);
 
   const stats = [
-    {
-      label: 'Total Equipment',
-      value: visibleEquipment.length,
-      Icon: Tractor,
-      kind: 'total'
-    },
+    { label: 'Total Equipment', value: equipment.length, Icon: Tractor, kind: 'total' },
     {
       label: 'Available',
-      value: visibleEquipment.filter(
-        (item) => item.status === 'Available'
-      ).length,
+      value: equipment.filter((item) => item.status === 'Available').length,
       Icon: CheckCircle2,
       kind: 'available'
     },
     {
       label: 'In Use',
-      value: visibleEquipment.filter(
-        (item) => item.status === 'In Use'
-      ).length,
+      value: equipment.filter((item) => item.status === 'In Use').length,
       Icon: Clock3,
       kind: 'in-use'
     },
     {
       label: 'Under Maintenance',
-      value: visibleEquipment.filter(
-        (item) => item.status === 'Maintenance'
-      ).length,
+      value: equipment.filter((item) => item.status === 'Maintenance').length,
       Icon: Wrench,
       kind: 'maintenance'
     }
@@ -318,101 +312,138 @@ export default function EquipmentManagement() {
   function openAdd() {
     if (!canManage) return;
 
+    if (!farmId) {
+      setError('Please select a farm before adding equipment.');
+      return;
+    }
+
     setEditingId(null);
-    setForm({ ...emptyForm, farm: selectedFarm?.name || '' });
+    setForm({ ...emptyForm, farmId });
+    setError('');
+    setSuccess('');
     setShowForm(true);
   }
 
   function openEdit(item) {
     if (!canManage) return;
 
+    const itemFarmId = String(item.farmId || farmId);
+
     setEditingId(item.id);
     setForm({
       ...emptyForm,
-      ...item
+      name: item.name || '',
+      type: item.type || 'Tractor',
+      farmId: itemFarmId,
+      maintenance: item.maintenance || '',
+      model: item.model || '',
+      power: item.power || '',
+      fuel: item.fuel || 'Diesel',
+      year: item.year ?? '',
+      condition: item.condition || 'Good',
+      description: item.description || '',
+      image: item.image || ''
     });
 
     setSelected(null);
+    setError('');
+    setSuccess('');
     setShowForm(true);
   }
 
-  function submitEquipment(event) {
-    event.preventDefault();
-
-    if (!canManage) return;
-
-    const data = {
-      ...form,
-      name: form.name.trim(),
-      farm: form.farm.trim()
-    };
-
-    if (!data.name || !data.farm) return;
-
-    if (editingId !== null) {
-      saveEquipment(
-        equipment.map((item) =>
-          item.id === editingId
-            ? {
-                ...item,
-                ...data,
-                id: item.id
-              }
-            : item
-        )
-      );
-    } else {
-      saveEquipment([
-        ...equipment,
-        {
-          ...data,
-          id: Date.now()
-        }
-      ]);
-    }
-
+  function closeForm() {
+    if (saving) return;
     setShowForm(false);
     setEditingId(null);
-    setForm({ ...emptyForm });
-  }
-
-  function deleteEquipment(id) {
-    if (!canManage) return;
-
-    if (window.confirm('Delete this equipment?')) {
-      saveEquipment(
-        equipment.filter(
-          (item) => item.id !== id
-        )
-      );
-
-      setSelected(null);
-    }
-  }
-
-  function updateStatus(id, status) {
-    if (!canManage) return;
-
-    saveEquipment(
-      equipment.map((item) =>
-        item.id === id
-          ? { ...item, status }
-          : item
-      )
-    );
-
-    setSelected((previous) =>
-      previous?.id === id
-        ? { ...previous, status }
-        : previous
-    );
+    setForm(emptyForm);
   }
 
   function updateForm(name, value) {
-    setForm((previous) => ({
-      ...previous,
-      [name]: value
-    }));
+    setForm((previous) => ({ ...previous, [name]: value }));
+  }
+
+  async function submitEquipment(event) {
+    event.preventDefault();
+
+    if (!canManage || saving) return;
+
+    const selectedFarmId = form.farmId || farmId;
+
+    if (!selectedFarmId) {
+      setError('Please select a farm.');
+      return;
+    }
+
+    if (!form.name.trim()) {
+      setError('Equipment name is required.');
+      return;
+    }
+
+    // Field names match the EquipmentRequest DTO
+    const data = {
+      name: form.name.trim(),
+      type: form.type,
+      model: form.model.trim() || null,
+      power: form.power.trim() || null,
+      fuelType: form.fuel || null,
+      manufacturingYear: form.year ? Number(form.year) : null,
+      condition: form.condition || null,
+      nextMaintenanceDate: form.maintenance || null,
+      description: form.description.trim() || null,
+      imageUrl: form.image.trim() || null
+    };
+
+    setSaving(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      if (editingId !== null) {
+        await updateEquipmentAPI(selectedFarmId, editingId, data);
+        setSuccess('Equipment updated successfully.');
+      } else {
+        await addEquipment(selectedFarmId, data);
+        setSuccess('Equipment added successfully.');
+      }
+
+      if (String(selectedFarmId) !== String(farmId)) {
+        setFarmId(String(selectedFarmId));
+      }
+
+      await loadEquipment(selectedFarmId);
+
+      setShowForm(false);
+      setEditingId(null);
+      setForm(emptyForm);
+    } catch (err) {
+      setError(err.message || 'Unable to save equipment.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(item) {
+    if (!canManage) return;
+
+    if (!window.confirm(`Are you sure you want to delete "${item.name}"?`)) {
+      return;
+    }
+
+    setError('');
+    setSuccess('');
+
+    try {
+      await deleteEquipmentAPI(item.farmId || farmId, item.id);
+
+      setEquipment((previous) =>
+        previous.filter((equipmentItem) => equipmentItem.id !== item.id)
+      );
+
+      setSelected(null);
+      setSuccess('Equipment deleted successfully.');
+    } catch (err) {
+      setError(err.message || 'Unable to delete equipment.');
+    }
   }
 
   function openBookings() {
@@ -437,34 +468,49 @@ export default function EquipmentManagement() {
         </div>
 
         {canManage && (
-          <button
-            className="equipment-add"
-            onClick={openAdd}
-          >
+          <button className="equipment-add" onClick={openAdd}>
             <Plus size={18} />
             Add Equipment
           </button>
         )}
       </div>
 
-      <div className="equipment-stats">
-        {stats.map(
-          ({ label, value, Icon, kind }) => (
-            <div
-              className={`equipment-stat equipment-stat-${kind}`}
-              key={label}
-            >
-              <div className="equipment-stat-icon">
-                <Icon size={25} />
-              </div>
+      {error && <div className="alert error">{error}</div>}
+      {success && <div className="alert success">{success}</div>}
 
-              <div>
-                <h2>{value}</h2>
-                <p>{label}</p>
-              </div>
+      <div className="field">
+        <label htmlFor="equipment-farm">Select Farm</label>
+
+        <select id="equipment-farm" value={farmId} onChange={handleFarmChange}>
+          <option value="">Select farm</option>
+          {farms.map((farm) => (
+            <option key={farm.id} value={farm.id}>
+              {farm.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {isFieldWorker && (
+        <div className="equipment-worker-notice">
+          <MapPin size={18} />
+          Viewing equipment for your assigned farm.
+          <strong>{currentFarm?.name || 'Not assigned'}</strong>
+        </div>
+      )}
+
+      <div className="equipment-stats">
+        {stats.map(({ label, value, Icon, kind }) => (
+          <div className={`equipment-stat equipment-stat-${kind}`} key={label}>
+            <div className="equipment-stat-icon">
+              <Icon size={25} />
             </div>
-          )
-        )}
+            <div>
+              <h2>{value}</h2>
+              <p>{label}</p>
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="equipment-section-heading">
@@ -475,9 +521,7 @@ export default function EquipmentManagement() {
 
         <div className="equipment-view-switch">
           <button
-            className={
-              viewMode === 'grid' ? 'active' : ''
-            }
+            className={viewMode === 'grid' ? 'active' : ''}
             onClick={() => setViewMode('grid')}
             title="Grid view"
             aria-label="Grid view"
@@ -486,9 +530,7 @@ export default function EquipmentManagement() {
           </button>
 
           <button
-            className={
-              viewMode === 'list' ? 'active' : ''
-            }
+            className={viewMode === 'list' ? 'active' : ''}
             onClick={() => setViewMode('list')}
             title="Table view"
             aria-label="Table view"
@@ -501,25 +543,19 @@ export default function EquipmentManagement() {
       <div className="equipment-toolbar">
         <div className="equipment-search">
           <Search size={18} />
-
           <input
             placeholder="Search equipment, type or farm..."
             value={search}
-            onChange={(event) =>
-              setSearch(event.target.value)
-            }
+            onChange={(event) => setSearch(event.target.value)}
           />
         </div>
 
         <select
           value={typeFilter}
-          onChange={(event) =>
-            setTypeFilter(event.target.value)
-          }
+          onChange={(event) => setTypeFilter(event.target.value)}
           aria-label="Filter by equipment type"
         >
           <option value="All">All Types</option>
-
           {types.map((type) => (
             <option key={type} value={type}>
               {type}
@@ -529,13 +565,10 @@ export default function EquipmentManagement() {
 
         <select
           value={filter}
-          onChange={(event) =>
-            setFilter(event.target.value)
-          }
+          onChange={(event) => setFilter(event.target.value)}
           aria-label="Filter by equipment status"
         >
           <option value="All">All Statuses</option>
-
           {statuses.map((status) => (
             <option key={status} value={status}>
               {status}
@@ -544,39 +577,36 @@ export default function EquipmentManagement() {
         </select>
       </div>
 
-      {isFieldWorker && (
-        <div className="equipment-worker-notice">
-          <MapPin size={18} />
-          Showing equipment for your assigned farm:
-          <strong>
-            {user?.assignedFarm || 'Not assigned'}
-          </strong>
+      {loading ? (
+        <div className="equipment-empty">
+          <Tractor size={42} />
+          <h3>Loading equipment...</h3>
         </div>
-      )}
-
-      {filtered.length === 0 ? (
+      ) : !farmId ? (
+        <div className="equipment-empty">
+          <Tractor size={42} />
+          <h3>No farm selected</h3>
+          <p>Please select a farm to view its equipment.</p>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="equipment-empty">
           <Tractor size={42} />
           <h3>No equipment found</h3>
           <p>
-            Try changing your search or filters.
+            {equipment.length === 0
+              ? 'No equipment has been added to this farm yet.'
+              : 'Try changing your search or filters.'}
           </p>
         </div>
       ) : viewMode === 'grid' ? (
         <div className="equipment-grid">
           {filtered.map((item) => (
-            <article
-              className="equipment-card"
-              key={item.id}
-            >
+            <article className="equipment-card" key={item.id}>
               <EquipmentImage item={item} />
 
               <div className="equipment-card-content">
                 <div className="equipment-card-top">
-                  <span className="equipment-type">
-                    {item.type}
-                  </span>
-
+                  <span className="equipment-type">{item.type}</span>
                   <StatusBadge status={item.status} />
                 </div>
 
@@ -585,14 +615,12 @@ export default function EquipmentManagement() {
                 <div className="equipment-meta">
                   <span>
                     <MapPin size={15} />
-                    {item.farm}
+                    {item.farm || currentFarm?.name || 'Not specified'}
                   </span>
-
                   <span>
                     <Gauge size={15} />
                     {item.power || 'Not specified'}
                   </span>
-
                   <span>
                     <CalendarDays size={15} />
                     Service: {item.maintenance || 'Not set'}
@@ -600,29 +628,31 @@ export default function EquipmentManagement() {
                 </div>
 
                 <div className="equipment-card-actions">
-                  <button
-                    className="equipment-outline-btn"
-                    onClick={() => setSelected(item)}
-                  >
+                  <button className="equipment-outline-btn" onClick={() => setSelected(item)}>
                     <Eye size={15} />
                     View Details
                   </button>
 
                   {canManage && (
-                    <button
-                      className="equipment-outline-btn"
-                      onClick={() => openEdit(item)}
-                    >
-                      <Pencil size={15} />
-                      Edit
-                    </button>
+                    <>
+                      <button className="equipment-outline-btn" onClick={() => openEdit(item)}>
+                        <Pencil size={15} />
+                        Edit
+                      </button>
+
+                      <button
+                        className="equipment-outline-btn"
+                        onClick={() => handleDelete(item)}
+                        title="Delete equipment"
+                      >
+                        <Trash2 size={15} />
+                        Delete
+                      </button>
+                    </>
                   )}
 
                   {item.status === 'Available' && (
-                    <button
-                      className="equipment-book-btn"
-                      onClick={openBookings}
-                    >
+                    <button className="equipment-book-btn" onClick={openBookings}>
                       <CalendarDays size={15} />
                       Book
                     </button>
@@ -649,63 +679,23 @@ export default function EquipmentManagement() {
             <tbody>
               {filtered.map((item) => (
                 <tr key={item.id}>
-                  <td>
-                    <strong>{item.name}</strong>
-                  </td>
-
+                  <td><strong>{item.name}</strong></td>
                   <td>{item.type}</td>
-                  <td>{item.farm}</td>
-
-                  <td>
-                    {canManage ? (
-                      <select
-                        value={item.status}
-                        onChange={(event) =>
-                          updateStatus(
-                            item.id,
-                            event.target.value
-                          )
-                        }
-                      >
-                        {statuses.map((status) => (
-                          <option key={status}>
-                            {status}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <StatusBadge status={item.status} />
-                    )}
-                  </td>
-
-                  <td>
-                    {item.maintenance || 'Not scheduled'}
-                  </td>
-
+                  <td>{item.farm || currentFarm?.name || 'Not specified'}</td>
+                  <td><StatusBadge status={item.status} /></td>
+                  <td>{item.maintenance || 'Not scheduled'}</td>
                   <td>
                     <div className="equipment-row-actions">
-                      <button
-                        onClick={() => setSelected(item)}
-                        title="View details"
-                      >
+                      <button onClick={() => setSelected(item)} title="View details">
                         <Eye size={17} />
                       </button>
 
                       {canManage && (
                         <>
-                          <button
-                            onClick={() => openEdit(item)}
-                            title="Edit equipment"
-                          >
+                          <button onClick={() => openEdit(item)} title="Edit equipment">
                             <Pencil size={17} />
                           </button>
-
-                          <button
-                            onClick={() =>
-                              deleteEquipment(item.id)
-                            }
-                            title="Delete equipment"
-                          >
+                          <button onClick={() => handleDelete(item)} title="Delete equipment">
                             <Trash2 size={17} />
                           </button>
                         </>
@@ -720,33 +710,21 @@ export default function EquipmentManagement() {
       )}
 
       {selected && (
-        <div
-          className="equipment-overlay"
-          onClick={() => setSelected(null)}
-        >
+        <div className="equipment-overlay" onClick={() => setSelected(null)}>
           <div
             className="equipment-modal equipment-details-modal"
             role="dialog"
             aria-modal="true"
             aria-label="Equipment details"
-            onClick={(event) =>
-              event.stopPropagation()
-            }
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="equipment-modal-header">
-              <button
-                className="equipment-back-btn"
-                onClick={() => setSelected(null)}
-              >
+              <button className="equipment-back-btn" onClick={() => setSelected(null)}>
                 <ArrowLeft size={17} />
                 Back
               </button>
 
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                aria-label="Close details"
-              >
+              <button type="button" onClick={() => setSelected(null)} aria-label="Close details">
                 <X size={20} />
               </button>
             </div>
@@ -758,74 +736,48 @@ export default function EquipmentManagement() {
                 <h2>{selected.name}</h2>
                 <p>{selected.type}</p>
               </div>
-
               <StatusBadge status={selected.status} />
             </div>
 
             <div className="equipment-details-grid">
               <div>
                 <span>Assigned Farm</span>
-                <strong>{selected.farm}</strong>
+                <strong>{selected.farm || currentFarm?.name || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Model</span>
-                <strong>
-                  {selected.model || 'Not specified'}
-                </strong>
+                <strong>{selected.model || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Power</span>
-                <strong>
-                  {selected.power || 'Not specified'}
-                </strong>
+                <strong>{selected.power || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Fuel Type</span>
-                <strong>
-                  {selected.fuel || 'Not specified'}
-                </strong>
+                <strong>{selected.fuel || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Manufacturing Year</span>
-                <strong>
-                  {selected.year || 'Not specified'}
-                </strong>
+                <strong>{selected.year || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Condition</span>
-                <strong>
-                  {selected.condition || 'Not specified'}
-                </strong>
+                <strong>{selected.condition || 'Not specified'}</strong>
               </div>
-
               <div>
                 <span>Next Maintenance</span>
-                <strong>
-                  {selected.maintenance || 'Not scheduled'}
-                </strong>
+                <strong>{selected.maintenance || 'Not scheduled'}</strong>
               </div>
             </div>
 
             <div className="equipment-description">
               <h3>Description</h3>
-
-              <p>
-                {selected.description ||
-                  'No description available.'}
-              </p>
+              <p>{selected.description || 'No description available.'}</p>
             </div>
 
             <div className="equipment-detail-actions">
               {selected.status === 'Available' && (
-                <button
-                  className="equipment-book-btn"
-                  onClick={openBookings}
-                >
+                <button className="equipment-book-btn" onClick={openBookings}>
                   <CalendarDays size={17} />
                   Book Equipment
                 </button>
@@ -833,33 +785,12 @@ export default function EquipmentManagement() {
 
               {canManage && (
                 <>
-                  <button
-                    className="equipment-outline-btn"
-                    onClick={() => openEdit(selected)}
-                  >
+                  <button className="equipment-outline-btn" onClick={() => openEdit(selected)}>
                     <Pencil size={17} />
                     Edit Details
                   </button>
 
-                  <button
-                    className="equipment-outline-btn"
-                    onClick={() =>
-                      updateStatus(
-                        selected.id,
-                        'Maintenance'
-                      )
-                    }
-                  >
-                    <Wrench size={17} />
-                    Mark Maintenance
-                  </button>
-
-                  <button
-                    className="equipment-delete"
-                    onClick={() =>
-                      deleteEquipment(selected.id)
-                    }
-                  >
+                  <button className="equipment-delete" onClick={() => handleDelete(selected)}>
                     <Trash2 size={17} />
                     Delete
                   </button>
@@ -871,29 +802,16 @@ export default function EquipmentManagement() {
       )}
 
       {showForm && canManage && (
-        <div
-          className="equipment-overlay"
-          onClick={() => setShowForm(false)}
-        >
+        <div className="equipment-overlay" onClick={closeForm}>
           <form
             className="equipment-modal equipment-form-modal"
             onSubmit={submitEquipment}
-            onClick={(event) =>
-              event.stopPropagation()
-            }
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="equipment-modal-header">
-              <h2>
-                {editingId !== null
-                  ? 'Edit Equipment'
-                  : 'Add New Equipment'}
-              </h2>
+              <h2>{editingId !== null ? 'Edit Equipment' : 'Add New Equipment'}</h2>
 
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                aria-label="Close form"
-              >
+              <button type="button" onClick={closeForm} disabled={saving} aria-label="Close form">
                 <X size={20} />
               </button>
             </div>
@@ -903,13 +821,9 @@ export default function EquipmentManagement() {
                 <label>Equipment Name</label>
                 <input
                   required
+                  maxLength={150}
                   value={form.name}
-                  onChange={(event) =>
-                    updateForm(
-                      'name',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('name', event.target.value)}
                   placeholder="Enter equipment name"
                 />
               </div>
@@ -918,51 +832,26 @@ export default function EquipmentManagement() {
                 <label>Equipment Type</label>
                 <select
                   value={form.type}
-                  onChange={(event) =>
-                    updateForm(
-                      'type',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('type', event.target.value)}
                 >
                   {types.map((type) => (
-                    <option key={type}>
-                      {type}
-                    </option>
+                    <option key={type}>{type}</option>
                   ))}
                 </select>
               </div>
 
-              <div>
-                <label>Farm Name</label>
-                <input
-                  required
-                  value={form.farm}
-                  onChange={(event) =>
-                    updateForm(
-                      'farm',
-                      event.target.value
-                    )
-                  }
-                  placeholder="Enter farm name"
-                  readOnly={editingId === null}
-                />
-              </div>
-
-              <div>
-                <label>Status</label>
+              <div className="equipment-full-field">
+                <label>Farm</label>
                 <select
-                  value={form.status}
-                  onChange={(event) =>
-                    updateForm(
-                      'status',
-                      event.target.value
-                    )
-                  }
+                  required
+                  value={form.farmId}
+                  disabled={editingId !== null}
+                  onChange={(event) => updateForm('farmId', event.target.value)}
                 >
-                  {statuses.map((status) => (
-                    <option key={status}>
-                      {status}
+                  <option value="">Select farm</option>
+                  {farms.map((farm) => (
+                    <option key={farm.id} value={farm.id}>
+                      {farm.name}
                     </option>
                   ))}
                 </select>
@@ -971,13 +860,9 @@ export default function EquipmentManagement() {
               <div>
                 <label>Model</label>
                 <input
+                  maxLength={100}
                   value={form.model}
-                  onChange={(event) =>
-                    updateForm(
-                      'model',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('model', event.target.value)}
                   placeholder="e.g. Mahindra 575 DI"
                 />
               </div>
@@ -985,13 +870,9 @@ export default function EquipmentManagement() {
               <div>
                 <label>Power</label>
                 <input
+                  maxLength={50}
                   value={form.power}
-                  onChange={(event) =>
-                    updateForm(
-                      'power',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('power', event.target.value)}
                   placeholder="e.g. 45 HP"
                 />
               </div>
@@ -1000,12 +881,7 @@ export default function EquipmentManagement() {
                 <label>Fuel Type</label>
                 <select
                   value={form.fuel}
-                  onChange={(event) =>
-                    updateForm(
-                      'fuel',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('fuel', event.target.value)}
                 >
                   <option>Diesel</option>
                   <option>Petrol</option>
@@ -1022,12 +898,7 @@ export default function EquipmentManagement() {
                   min="1950"
                   max="2100"
                   value={form.year}
-                  onChange={(event) =>
-                    updateForm(
-                      'year',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('year', event.target.value)}
                   placeholder="2024"
                 />
               </div>
@@ -1036,12 +907,7 @@ export default function EquipmentManagement() {
                 <label>Condition</label>
                 <select
                   value={form.condition}
-                  onChange={(event) =>
-                    updateForm(
-                      'condition',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('condition', event.target.value)}
                 >
                   <option>Excellent</option>
                   <option>Good</option>
@@ -1055,12 +921,7 @@ export default function EquipmentManagement() {
                 <input
                   type="date"
                   value={form.maintenance}
-                  onChange={(event) =>
-                    updateForm(
-                      'maintenance',
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => updateForm('maintenance', event.target.value)}
                 />
               </div>
 
@@ -1068,13 +929,9 @@ export default function EquipmentManagement() {
                 <label>Equipment Image URL</label>
                 <input
                   type="url"
-                  value={form.image || ''}
-                  onChange={(event) =>
-                    updateForm(
-                      'image',
-                      event.target.value
-                    )
-                  }
+                  maxLength={1000}
+                  value={form.image}
+                  onChange={(event) => updateForm('image', event.target.value)}
                   placeholder="Optional custom image URL"
                 />
               </div>
@@ -1083,13 +940,9 @@ export default function EquipmentManagement() {
                 <label>Description</label>
                 <textarea
                   rows={3}
-                  value={form.description || ''}
-                  onChange={(event) =>
-                    updateForm(
-                      'description',
-                      event.target.value
-                    )
-                  }
+                  maxLength={1000}
+                  value={form.description}
+                  onChange={(event) => updateForm('description', event.target.value)}
                   placeholder="Describe this equipment..."
                 />
               </div>
@@ -1098,11 +951,14 @@ export default function EquipmentManagement() {
             <button
               type="submit"
               className="equipment-add equipment-save-btn"
+              disabled={saving}
             >
               <Save size={18} />
-              {editingId !== null
-                ? 'Save Changes'
-                : 'Save Equipment'}
+              {saving
+                ? 'Saving...'
+                : editingId !== null
+                  ? 'Save Changes'
+                  : 'Save Equipment'}
             </button>
           </form>
         </div>
