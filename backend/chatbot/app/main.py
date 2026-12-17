@@ -109,7 +109,12 @@ async def chat(
             "crop cycle", "harvest"
         ]):
             intent = "crop"
-            data = await get_my_crops(token)
+            farms = await get_my_farms(token)
+            data = [
+                {"farm": farm["name"], "crop": farm.get("primaryCrop")}
+                for farm in farms
+                if farm.get("primaryCrop")
+            ]
 
         # Farms and plots
         elif any(word in message for word in [
