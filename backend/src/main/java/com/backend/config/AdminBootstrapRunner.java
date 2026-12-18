@@ -3,8 +3,10 @@ package com.backend.config;
 
 import com.backend.entity.User;
 import com.backend.repository.UserRepository;
+
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -15,12 +17,16 @@ public class AdminBootstrapRunner implements ApplicationRunner {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final Environment environment;
 
     public AdminBootstrapRunner(
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            Environment environment) {
+
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.environment = environment;
     }
 
     @Override
@@ -36,17 +42,17 @@ public class AdminBootstrapRunner implements ApplicationRunner {
             return;
         }
 
-        String name = System.getenv("ADMIN_BOOTSTRAP_NAME");
-        String email = System.getenv("ADMIN_BOOTSTRAP_EMAIL");
-        String password = System.getenv("ADMIN_BOOTSTRAP_PASSWORD");
+        String name = environment.getProperty("ADMIN_BOOTSTRAP_NAME");
+        String email = environment.getProperty("ADMIN_BOOTSTRAP_EMAIL");
+        String password = environment.getProperty("ADMIN_BOOTSTRAP_PASSWORD");
 
         if (isBlank(name) || isBlank(email)
                 || isBlank(password) || password.length() < 8) {
+
             throw new IllegalStateException(
-                    "No ADMIN exists. Set ADMIN_BOOTSTRAP_NAME, "
+                    "No ADMIN exists. Configure ADMIN_BOOTSTRAP_NAME, "
                     + "ADMIN_BOOTSTRAP_EMAIL and "
-                    + "ADMIN_BOOTSTRAP_PASSWORD (minimum 8 characters) "
-                    + "before starting the backend."
+                    + "ADMIN_BOOTSTRAP_PASSWORD (minimum 8 characters)."
             );
         }
 
@@ -60,6 +66,7 @@ public class AdminBootstrapRunner implements ApplicationRunner {
         }
 
         User admin = new User();
+
         admin.setName(name.trim());
         admin.setEmail(normalizedEmail);
         admin.setPasswordHash(passwordEncoder.encode(password));
