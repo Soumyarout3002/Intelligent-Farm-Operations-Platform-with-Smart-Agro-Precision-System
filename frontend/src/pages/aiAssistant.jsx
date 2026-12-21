@@ -2,7 +2,12 @@
 import React, { useState } from "react";
 import "../styles/aiAssistant.css";
 import { getToken } from "../services/authService";
+import { useAuth } from "../context/AuthContext";
+import { normalizeRole } from "../config/permissions";
+import { useFarm } from "../context/FarmContext";
 export default function AIAssistant() {
+  const { user } = useAuth();
+  const { selectedFarm } = useFarm();
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([
     {
@@ -11,12 +16,22 @@ export default function AIAssistant() {
     },
   ]);
 
-  const suggestions = [
-    "Show my registered crops",
-    "Check irrigation status",
-    "Check inventory availability",
-    "Show equipment status",
-  ];
+  const suggestionsByRole = {
+    farmer: [
+      "Show my registered crops",
+      "Check irrigation status",
+      "Check inventory availability",
+      "Show equipment status",
+    ],
+    admin: [
+      "How many farms are registered?",
+      "overview of all farmers",
+      "crop lifecycle ",
+      "Analytics summary",
+    ],
+  };
+  const role = normalizeRole(user?.role);
+  const suggestions = suggestionsByRole[role] || suggestionsByRole.farmer;
 
   async function sendMessage(text = message) {
   const value = text.trim();
@@ -45,6 +60,7 @@ export default function AIAssistant() {
       },
       body: JSON.stringify({
         message: value,
+        selected_farm_id: selectedFarm?.id ?? null
       }),
     });
 

@@ -1,19 +1,32 @@
 from app.services.spring_api_client import spring_get
 
 
-async def get_my_crops(token: str):
+async def get_my_crops(token: str, farm_id=None):
+
     farms = await spring_get("/api/farms", token)
 
     if not farms:
         return []
 
+    # If a farm is selected, use only that farm.
+    if farm_id is not None:
+        farms = [
+            farm for farm in farms
+            if str(farm.get("id")) == str(farm_id)
+        ]
+
+        if not farms:
+            return {
+                "error": "Selected farm was not found or is not accessible."
+            }
+
     registered_crops = []
 
     for farm in farms:
-        farm_id = farm["id"]
+        current_farm_id = farm["id"]
 
         plots = await spring_get(
-            f"/api/farms/{farm_id}/plots",
+            f"/api/farms/{current_farm_id}/plots",
             token
         )
 
@@ -21,7 +34,7 @@ async def get_my_crops(token: str):
             plot_id = plot["id"]
 
             crop_cycles = await spring_get(
-                f"/api/farms/{farm_id}/plots/{plot_id}/crop-cycles",
+                f"/api/farms/{current_farm_id}/plots/{plot_id}/crop-cycles",
                 token
             )
 
@@ -33,6 +46,7 @@ async def get_my_crops(token: str):
                 })
 
     return registered_crops
+
 
 
 async def get_crop_cycles(farm_id: int, plot_id: int, token: str):
