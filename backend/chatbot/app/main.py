@@ -181,6 +181,12 @@ async def chat(
             "flowering","maturity"
         ]):
             intent = "crop"
+            farms = await get_my_farms(token)
+            data = [
+                {"farm": farm["name"], "crop": farm.get("primaryCrop")}
+                for farm in farms
+                if farm.get("primaryCrop")
+            ]
 
             data = await get_my_crops(
                 token,

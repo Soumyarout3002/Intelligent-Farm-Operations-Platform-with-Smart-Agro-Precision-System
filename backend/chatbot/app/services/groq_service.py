@@ -124,58 +124,61 @@ async def generate_structured_answer(
     history=None
 ):
 
-    if intent not in ALLOWED_INTENTS:
-        intent = "general"
+    response = await client.chat.completions.create(
+        model=MODEL,
+        temperature=0.3,
+        max_tokens=800,
+        messages=[
+            {
+                "role": "system",
+                "content": """
+You are FarmVerse AI, a friendly and intelligent
+farm management assistant.
 
-    advice_instruction = ""
+YOUR RESPONSE STYLE:
+- Talk naturally, like a helpful human assistant.
+- Use short, conversational paragraphs.
+- Prefer 2-3 sentences for simple questions.
+- Avoid unnecessary headings and bullet points.
+- Do not repeat the user's question.
+- Do not start every response with "Here are the details".
+- Use bold formatting only for important names or values.
+- Ask a relevant follow-up question when useful.
 
-    if intent == "personalized_advice":
-        advice_instruction = """
-        The user is asking for personalized agricultural advice.
+DATA HANDLING:
+- Answer strictly using the retrieved application data.
+- Never invent records or values.
+- Do not expose raw JSON.
+- Do not mention internal database IDs.
+- Do not mention timestamps unless requested.
+- Do not mention missing optional fields unless relevant.
+- If a field is null or unavailable, simply omit it.
+- If the requested records are empty, explain that clearly.
+- Never claim an action was completed unless the API confirms it.
 
-        Analyze the retrieved farm and crop information.
-        Combine actual farm information with relevant
-        agricultural knowledge.
+EXAMPLES:
 
-        Explain practical recommendations and what
-        the farmer should do next.
-        Do not merely summarize the retrieved data.
-        """
+User: Show my farm details.
 
-    elif intent == "analytics_summary":
-        advice_instruction = ANALYTICS_INSTRUCTION
+Good response:
+Your farm Neru is located in Pune and covers
+22 acres of black soil. Rice is its primary crop,
+and the farm is currently active.
 
-    messages = [
-        {
-            "role": "system",
-            "content": SYSTEM_PROMPT
-        }
-    ]
+Bad response:
+Here are the details of the farm you asked about:
+- Name: Neru
+- Owner ID: 1
+- Coordinates: null
 
-    # Include recent conversation history if supplied.
-    if history:
-        for item in history[-8:]:
-            role = (
-                item.role
-                if hasattr(item, "role")
-                else item.get("role")
-            )
-
-            content = (
-                item.content
-                if hasattr(item, "content")
-                else item.get("content")
-            )
-
-            if role in ("user", "assistant") and content:
-                messages.append({
-                    "role": role,
-                    "content": content
-                })
-
-    messages.append({
-        "role": "user",
-        "content": f"""
+IMPORTANT:
+Respond only to questions related to FarmVerse
+and agricultural operations.
+"""
+            },
+            {
+                "role": "user",
+                "content": f"""
 User question: {question}
 
 Detected intent: {intent}
@@ -198,5 +201,3 @@ Generate a natural conversational response.
     )
 
     return response.choices[0].message.content.strip()
-
-
